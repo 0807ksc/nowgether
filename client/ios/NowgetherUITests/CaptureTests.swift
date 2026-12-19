@@ -51,5 +51,20 @@ final class CaptureTests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.buttons["보관함 \(count + 1)"].waitForExistence(timeout: 10))
     }
+    func testCameraAccessRecovery() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        for mode in ["denied", "restricted"] {
+            app.launchEnvironment["NOW_CAMERA_ACCESS"] = mode
+            app.launch()
+            app.buttons["카메라 열기"].tap()
+            XCTAssertTrue(app.buttons["닫기"].waitForExistence(timeout: 5))
+            XCTAssertEqual(app.buttons["설정 열기"].exists, mode == "denied")
+            XCTAssertFalse(app.buttons["촬영"].isEnabled)
+            app.buttons["닫기"].tap()
+            XCTAssertTrue(app.buttons["카메라 열기"].exists)
+            app.terminate()
+        }
+    }
     #endif
 }
