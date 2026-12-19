@@ -1,0 +1,33 @@
+import XCTest
+
+final class CaptureTests: XCTestCase {
+    func testCaptureAndReopen() throws {
+        #if targetEnvironment(simulator)
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launch()
+        let album = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '보관함 '")).firstMatch
+        XCTAssertTrue(album.waitForExistence(timeout: 10))
+        let initial = try XCTUnwrap(Int(album.label.split(separator: " ").last.map(String.init) ?? ""))
+        app.buttons["카메라 열기"].tap()
+        for index in 1...10 {
+            app.buttons["촬영"].tap()
+            XCTAssertTrue(app.buttons["보관함 \(initial + index)"].waitForExistence(timeout: 5))
+        }
+        app.terminate()
+        app.launch()
+        let saved = app.buttons["보관함 \(initial + 10)"]
+        XCTAssertTrue(saved.waitForExistence(timeout: 10))
+        saved.tap()
+        XCTAssertTrue(app.buttons["삭제"].firstMatch.waitForExistence(timeout: 5))
+        app.buttons["삭제"].firstMatch.tap()
+        app.alerts.buttons["삭제"].tap()
+        XCTAssertTrue(app.navigationBars["보관함 · \(initial + 9)"].waitForExistence(timeout: 5))
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.buttons["보관함 \(initial + 9)"].waitForExistence(timeout: 10))
+        #else
+        throw XCTSkip("샘플 촬영은 시뮬레이터 전용")
+        #endif
+    }
+}

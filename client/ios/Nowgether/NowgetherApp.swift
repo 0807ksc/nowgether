@@ -1,0 +1,272 @@
+import SwiftUI
+import AVFoundation
+
+@main
+struct NowgetherApp: App {
+    var body: some Scene {
+        WindowGroup { CameraScreen() }
+    }
+}
+
+struct Shot: Codable, Identifiable {
+    let id: UUID
+    let date: Date
+    var folder: URL { Library.root.appendingPathComponent(id.uuidString) }
+    var file: URL { folder.appendingPathComponent("photo.jpg") }
+}
+
+enum Library {
+    static let root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("Captures", isDirectory: true)
+    static let manager = FileManager.default
+
+    static func read() throws -> [Shot] {
+        guard manager.fileExists(atPath: root.path) else { return [] }
+        let folders = try manager.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
+        return folders.compactMap { folder -> Shot? in
+            if folder.lastPathComponent.hasPrefix(".pending-") || folder.lastPathComponent.hasPrefix(".deleted-") {
+                try? manager.removeItem(at: folder)
+                return nil
+            }
+            guard let data = try? Data(contentsOf: folder.appendingPathComponent("info.json")),
+                  let shot = try? JSONDecoder().decode(Shot.self, from: data),
+                  shot.id.uuidString == folder.lastPathComponent,
+                  UIImage(contentsOfFile: shot.file.path) != nil else { return nil }
+            return shot
+        }.sorted { $0.date > $1.date }
+    }
+
+    static func save(_ data: Data) throws -> Shot {
+        var directory = root
+        try manager.createDirectory(at: directory, withIntermediateDirectories: true)
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try directory.setResourceValues(values)
+        let shot = Shot(id: UUID(), date: Date())
+        let temp = root.appendingPathComponent(".pending-" + shot.id.uuidString)
+        try manager.createDirectory(at: temp, withIntermediateDirectories: false)
+        defer { try? manager.removeItem(at: temp) }
+        try data.write(to: temp.appendingPathComponent("photo.jpg"))
+        try JSONEncoder().encode(shot).write(to: temp.appendingPathComponent("info.json"))
+        try manager.moveItem(at: temp, to: shot.folder)
+        guard UIImage(contentsOfFile: shot.file.path) != nil else {
+            try? manager.removeItem(at: shot.folder)
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        return shot
+    }
+
+    static func delete(_ shot: Shot) throws {
+        let trash = root.appendingPathComponent(".deleted-" + shot.id.uuidString)
+        try manager.moveItem(at: shot.folder, to: trash)
+        try manager.removeItem(at: trash)
+    }
+}
+
+final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
+    let session = AVCaptureSession()
+    private let output = AVCapturePhotoOutput()
+    private let queue = DispatchQueue(label: "nowgether.camera")
+    enum State { case idle, denied, restricted, starting, ready, failed }
+    @Published var state = State.idle
+    @Published var busy = false
+    @Published var shots = [Shot]()
+    @Published var error: String?
+    private var active = false
+
+    func resume() {
+        active = true
+        #if targetEnvironment(simulator)
+        state = .ready
+        #else
+        switch AVCaptureDevice.authorizationStatus(for: .video) {
+        case .notDetermined:
+            state = .starting
+            AVCaptureDevice.requestAccess(for: .video) { [weak self] _ in
+                DispatchQueue.main.async { if self?.active == true { self?.resume() } }
+            }
+        case .restricted: state = .restricted
+        case .denied: state = .denied
+        case .authorized:
+            state = .starting
+            queue.async { [self] in
+                if session.inputs.isEmpty {
+                    guard let lens = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back),
+                          let input = try? AVCaptureDeviceInput(device: lens),
+                          session.canAddInput(input) else { return fail() }
+                    session.beginConfiguration()
+                    session.sessionPreset = .photo
+                    session.addInput(input)
+                    guard session.canAddOutput(output) else {
+                        session.removeInput(input)
+                        session.commitConfiguration()
+                        return fail()
+                    }
+                    session.addOutput(output)
+                    session.commitConfiguration()
+                }
+                session.startRunning()
+                DispatchQueue.main.async {
+                    if self.active { self.state = self.session.isRunning ? .ready : .failed }
+                }
+            }
+        @unknown default: state = .failed
+        }
+        #endif
+    }
+
+    private func fail() {
+        DispatchQueue.main.async { self.state = .failed }
+    }
+
+    func pause() {
+        active = false
+        state = .idle
+        queue.async { self.session.stopRunning() }
+    }
+
+    func refresh() {
+        queue.async {
+            do {
+                let items = try Library.read()
+                DispatchQueue.main.async { self.shots = items }
+            } catch {
+                DispatchQueue.main.async { self.error = "보관함을 열 수 없어요." }
+            }
+        }
+    }
+
+    func shoot() {
+        guard !busy, state == .ready else { return }
+        busy = true
+        #if targetEnvironment(simulator)
+        finish(Self.sample.jpegData(compressionQuality: 0.9))
+        #else
+        queue.async { [self] in
+            guard session.isRunning, !session.isInterrupted else { return finish(nil) }
+            let settings = AVCapturePhotoSettings(format: [AVVideoCodecKey: AVVideoCodecType.jpeg])
+            output.capturePhoto(with: settings, delegate: self)
+        }
+        #endif
+    }
+
+    func photoOutput(_ output: AVCapturePhotoOutput, didFinishProcessingPhoto photo: AVCapturePhoto, error: Error?) {
+        finish(error == nil ? photo.fileDataRepresentation() : nil)
+    }
+
+    private func finish(_ data: Data?) {
+        queue.async {
+            let shot = data.flatMap { try? Library.save($0) }
+            DispatchQueue.main.async {
+                self.busy = false
+                if let shot { self.shots.insert(shot, at: 0) }
+                else { self.error = "저장하지 못했어요. 저장 공간과 카메라를 확인하고 다시 찍어 주세요." }
+            }
+        }
+    }
+
+    func remove(_ shot: Shot) {
+        queue.async {
+            do { try Library.delete(shot) }
+            catch { DispatchQueue.main.async { self.error = "삭제를 완료하지 못했어요." } }
+            self.refresh()
+        }
+    }
+
+    #if targetEnvironment(simulator)
+    static let sample = UIGraphicsImageRenderer(size: CGSize(width: 320, height: 420)).image { context in
+        UIColor.systemIndigo.setFill()
+        context.fill(CGRect(x: 0, y: 0, width: 320, height: 420))
+        UIImage(systemName: "cup.and.saucer.fill")?.withTintColor(.white, renderingMode: .alwaysOriginal)
+            .draw(in: CGRect(x: 100, y: 155, width: 120, height: 100))
+    }
+    #endif
+}
+
+struct Preview: UIViewRepresentable {
+    final class Surface: UIView {
+        override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
+    }
+    let session: AVCaptureSession
+    func makeUIView(context: Context) -> Surface {
+        let view = Surface()
+        let layer = view.layer as! AVCaptureVideoPreviewLayer
+        layer.session = session
+        layer.videoGravity = .resizeAspectFill
+        return view
+    }
+    func updateUIView(_ view: Surface, context: Context) {}
+}
+
+struct CameraScreen: View {
+    @StateObject private var camera = Camera()
+    @Environment(\.scenePhase) private var phase
+    @State private var entered = false
+    @State private var album = false
+    @State private var deletion: Shot?
+
+    var body: some View {
+        VStack(spacing: 18) {
+            Text("nowgether").font(.title.bold())
+            ZStack {
+                Color.black
+                switch camera.state {
+                case .idle: Button("카메라 열기") { entered = true; camera.resume() }.buttonStyle(.borderedProminent)
+                case .starting: ProgressView()
+                case .ready:
+                    #if targetEnvironment(simulator)
+                    Image(uiImage: Camera.sample).resizable().scaledToFit()
+                    Text("시뮬레이터 · 샘플 촬영").offset(y: 90)
+                    #else
+                    Preview(session: camera.session)
+                    #endif
+                case .denied:
+                    Button("설정에서 카메라 허용") { UIApplication.shared.open(URL(string: UIApplication.openSettingsURLString)!) }
+                case .restricted: Text("기기에서 카메라 사용이 제한되어 있어요.")
+                case .failed: Button("카메라 다시 열기") { camera.resume() }
+                }
+            }
+            HStack {
+                Button("보관함 \(camera.shots.count)") { album = true }
+                Spacer()
+                Button { camera.shoot() } label: {
+                    Circle().fill(.white).frame(width: 64, height: 64).padding(5).overlay(Circle().stroke(.white, lineWidth: 2))
+                }.accessibilityLabel("촬영").disabled(camera.state != .ready || camera.busy)
+                    .opacity(camera.state == .ready && !camera.busy ? 1 : 0.35)
+                Spacer()
+                Text(camera.busy ? "저장 중" : "").frame(width: 70)
+            }.padding()
+        }
+        .background(Color.black.ignoresSafeArea()).preferredColorScheme(.dark)
+        .onAppear { camera.refresh() }
+        .onChange(of: phase) { value in
+            if value == .active && entered && !album { camera.resume() }
+            else if value != .active { camera.pause() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: AVCaptureSession.wasInterruptedNotification, object: camera.session)) { _ in camera.pause() }
+        .onReceive(NotificationCenter.default.publisher(for: AVCaptureSession.interruptionEndedNotification, object: camera.session)) { _ in
+            if entered && !album && phase == .active { camera.resume() }
+        }
+        .sheet(isPresented: $album, onDismiss: { if entered { camera.resume() } }) {
+            NavigationStack {
+                List(camera.shots) { shot in
+                    if let image = UIImage(contentsOfFile: shot.file.path) {
+                        Image(uiImage: image).resizable().scaledToFit()
+                        HStack {
+                            Text(shot.date.formatted())
+                            Spacer()
+                            Button("삭제", role: .destructive) { deletion = shot }
+                        }
+                    }
+                }
+                .navigationTitle("보관함 · \(camera.shots.count)")
+                .toolbar { Button("닫기") { album = false } }
+                .alert("이 사진을 삭제할까요?", isPresented: Binding(get: { deletion != nil }, set: { if !$0 { deletion = nil } }), presenting: deletion) { item in
+                    Button("삭제", role: .destructive) { camera.remove(item) }
+                    Button("취소", role: .cancel) {}
+                }
+            }.onAppear { camera.pause() }
+        }
+        .alert(camera.error ?? "", isPresented: Binding(get: { camera.error != nil }, set: { if !$0 { camera.error = nil } })) { Button("확인") {} }
+    }
+}

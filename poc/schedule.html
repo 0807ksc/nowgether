@@ -48,24 +48,24 @@ footer{margin-top:22px}
 <article><small>2027 · 정식 오픈</small><strong>7월 5일 · iOS</strong>9월 27일 · Android</article>
 </div>
 <section style="margin-top:16px">
-<div class="row"><b>S0 · 실기기 준비</b><a href="https://github.com/0807ksc/nowgether/milestone/1">GitHub 이슈 ↗</a><a href="https://github.com/0807ksc/nowgether/blob/main/doc/sprint-s0.md">상세 설계 ↗</a></div>
+<div class="row"><b>S0 · 실기기 준비</b><a href="https://github.com/0807ksc/nowgether/milestone/1">GitHub 이슈 ↗</a><a href="https://github.com/0807ksc/nowgether/blob/main/doc/sprint-s0.md">상세 설계 ↗</a><a href="https://github.com/0807ksc/nowgether/milestone/2">S1 이슈 ↗</a></div>
 주 기기 12 Pro Max · 비교 12 · 보조 12 Pro<br>
-<small>기종 확정 · OS와 서명 설치 확인 예정 · 팀 진행 상황은 GitHub에서 확인하세요.</small>
+<small>12/19 조기 착수 · 주 기기 iOS 27.2.1 확인 · 페어링과 개발 팀 설정 대기 · 팀 진행 상황은 GitHub에서 확인하세요.</small>
 </section>
 <nav><div><button aria-pressed="true">스프린트</button><button aria-pressed="false">전체 일정</button><button aria-pressed="false">오픈 검수</button></div>
 <select aria-label="담당 영역"><option>전체 영역</option><option>iOS</option><option>서버</option><option>관리자</option><option>Android</option></select></nav>
 <div id="list"></div>
-<footer>2026.12.19 기준 · iOS 시뮬레이터 실행, Spring Boot 상태 확인, Android 프로젝트 구성 완료. 관리자 웹은 개발 전입니다. 일정은 검수와 심사 결과에 따라 조정됩니다.<p id="notice" role="status">체크 기록은 이 브라우저에 저장됩니다. 오픈 검수 10개 항목은 같은 브라우저의 베타 PoC와 연동됩니다.</p></footer>
+<footer>2026.12.19 기준 · iOS 시뮬레이터 샘플 촬영, Spring Boot 상태 확인, Android 프로젝트 구성 완료. 관리자 웹은 개발 전입니다. 일정은 검수와 심사 결과에 따라 조정됩니다.<p id="notice" role="status">체크 기록은 이 브라우저에 저장됩니다. 오픈 검수 10개 항목은 같은 브라우저의 베타 PoC와 연동됩니다.</p></footer>
 </main>
 <script>
 const sprints = [
   [
-    "S0 12/21–27",
+    "S0 12/19–27",
     "12 Pro Max 서명 실행, 12와 12 Pro의 OS·점검일 확인",
     "테스트 배포 권한, 기종·OS 목록, 피드백 담당 지정"
   ],
   [
-    "S1 12/28–01/03",
+    "S1 12/19–01/03 · 오프라인 기능 선행",
     "권한 거절·설정 복귀 → 미리보기 → 셔터 → 파일 저장 및 재열기",
     "12/31 비행기 모드 첫 촬영, 주말까지 10장 재실행 확인"
   ],
@@ -149,7 +149,7 @@ const later = [
   ]
 ];
 const checks = [
-    ['12.21–27','iOS','두 기기 확보 및 서명한 앱 실행'],
+    ['12.19–27','iOS','두 기기 확보 및 서명한 앱 실행'],
     ['12.28–01.03','iOS','비행기 모드에서 10장 촬영 후 재실행해 열기'],
     ['01.04–10','iOS','초점·줌과 기기별 지원값 대조'],
     ['01.11–17','iOS','노출 고정·자동 복귀 및 실제 적용값 확인'],
@@ -223,8 +223,8 @@ function render() {
       group(week,rows);
     });
   } else if (mode === 1) {
-    group('2026.12.21 – 2027.03.07 · 첫 베타',[
-      ['m0','iOS','12/21–27 · 서명과 기기 확보'],
+    group('2026.12.19 – 2027.03.07 · 첫 베타',[
+      ['m0','iOS','12/19–27 · 서명과 기기 확보'],
       ['m1','iOS','12/28–02/07 · 카메라와 코칭 배포 후보 확정'],
       ['m2','관리자','02/08–03/07 · 첫 저장 80%, 코칭 활용 40%, 7일 후 재촬영 25% 검토']
     ]);
