@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>나우게더 · 개발 일정</title>
+<style>
+@font-face{font-family:Pre;src:url(assets/PretendardVariable.woff2)}
+*{box-sizing:border-box}
+body{margin:0;background:#f6f7fa;color:#202139;font:16px/1.55 Pre,sans-serif;word-break:keep-all}
+main{width:min(1080px,92%);margin:auto;padding:26px 0 80px}
+header,nav,.row,label{display:flex;align-items:center;gap:14px}
+header,nav{justify-content:space-between}
+a{color:#5845c6;text-decoration:none;font-weight:650}
+header b{font-size:25px;letter-spacing:-1px}
+h1{font-size:clamp(28px,5vw,44px);letter-spacing:-.05em;margin:0 0 8px}
+.hero{background:linear-gradient(115deg,#242048,#483493);color:white;border-radius:22px;padding:32px;margin:24px 0;display:grid;grid-template-columns:2fr 1fr;align-items:center;gap:22px}
+.hero small{color:#d7d1ff}
+#next{color:#e2defb}
+progress{display:block;width:100%;height:12px;accent-color:#a7f4d7;margin:10px 0}
+#number{font-size:28px;font-weight:700}
+.dates{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+article,section{background:white;border:1px solid #e4e5ed;border-radius:16px;padding:20px}
+article strong{display:block;font-size:23px;letter-spacing:-1px}
+small,footer{color:#666d84;font-size:14px}
+nav{margin:28px 0 14px;flex-wrap:wrap}
+button,select{font:inherit;cursor:pointer;color:inherit;border:0;background:transparent;padding:9px 12px;border-radius:9px}
+button[aria-pressed=true]{background:#e6e2ff;color:#4934ad;font-weight:700}
+select{background:white;border:1px solid #ddd}
+section{margin-bottom:12px}
+.row{flex-wrap:wrap;margin-bottom:10px}
+.row b{font-size:18px}
+.row small{margin-left:auto}
+label{padding:12px 0;border-top:1px solid #eff0f5;cursor:pointer}
+input{width:20px;height:20px;flex:none;accent-color:#5441bd}
+label:has(:checked) span{text-decoration:line-through;color:#828597}
+em{font:600 13px Pre,sans-serif;color:#5944b2;background:#f2efff;padding:6px;border-radius:7px;min-width:68px;text-align:center}
+footer{margin-top:22px}
+@media(max-width:660px){.hero{grid-template-columns:1fr;padding:22px}.dates{grid-template-columns:1fr 1fr}article,section{padding:14px}label{gap:8px;font-size:15px}nav{gap:8px}button{padding:8px}header b{font-size:21px}}
+</style>
+<main>
+<header><b>nowgether</b><a href="./?scene=beta">1차 오픈 PoC ↗</a></header>
+<div class="hero"><div><small>개발 일정　/　2026.12 — 2027.09</small><h1>iPhone 첫 베타 준비</h1><div id="next"></div></div>
+<div><small>1차 오픈 검수 완료</small><div id="number"></div><progress max="10" value="0"></progress><small id="days"></small></div></div>
+<div class="dates">
+<article><small>2026 · 첫 실기기 시연</small><strong>12월 31일</strong>오프라인 촬영</article>
+<article><small>2027 · 1차 오픈</small><strong>2월 8일</strong>iPhone 30~50명</article>
+<article><small>2027 · 2차 오픈</small><strong>4월 19일</strong>통합 베타 100~300명</article>
+<article><small>2027 · 정식 오픈</small><strong>7월 5일 · iOS</strong>9월 27일 · Android</article>
+</div>
+<nav><div><button aria-pressed="true">스프린트</button><button aria-pressed="false">전체 일정</button><button aria-pressed="false">오픈 검수</button></div>
+<select aria-label="담당 영역"><option>전체 영역</option><option>iOS</option><option>서버</option><option>관리자</option><option>Android</option></select></nav>
+<div id="list"></div>
+<footer>2026.12.19 기준 · iOS 시뮬레이터 실행, Spring Boot 상태 확인, Android 프로젝트 구성 완료. 관리자 웹은 개발 전입니다. 일정은 검수와 심사 결과에 따라 조정됩니다.<p id="notice" role="status">체크 기록은 이 브라우저에 저장됩니다. 오픈 검수 10개 항목은 같은 브라우저의 베타 PoC와 연동됩니다.</p></footer>
+</main>
+<script>
+const sprints = [
+  [
+    "S0 12/21–27",
+    "Apple 계정·팀·식별자·서명, 주 iPhone 실행, 비교 기기 확보",
+    "테스트 배포 권한, 기종·OS 목록, 피드백 담당 지정"
+  ],
+  [
+    "S1 12/28–01/03",
+    "권한 거절·설정 복귀 → 미리보기 → 셔터 → 파일 저장 및 재열기",
+    "12/31 비행기 모드 첫 촬영, 주말까지 10장 재실행 확인"
+  ],
+  [
+    "S2 01/04–10",
+    "초점·줌 → ISO·셔터 실측 → 심도 지원 판정",
+    "두 기기에서 요청값과 결과 대조, 미지원 조합 숨김"
+  ],
+  [
+    "S3 01/11–17",
+    "단일 눈금, 개별 고정·전체 자동, 모드 표시",
+    "수동값 유지 확인, 모집 공지와 동의 문안 작성"
+  ],
+  [
+    "S4 01/18–24",
+    "규칙 기반 코칭 연결, 끄기, 전후 비교와 삭제, 동의자용 기기 내 사용 횟수 집계",
+    "커피 촬영 과제 준비, 자유 사용 그룹과 내부 평가자 분리"
+  ],
+  [
+    "S5 01/25–31",
+    "중단·저장 실패 복구, 발열·속도 측정, 01/29 심사용 빌드 제출",
+    "2대 100회 검수, 초보자 5명 관찰, 결함별 재현 절차 기록"
+  ],
+  [
+    "S6 02/01–07",
+    "결함 수정, 서버 중단·네트워크 점검, 최종 아카이브 설치",
+    "승인 빌드 번호, 지원 기종, 알려진 한계, 초대 명단과 중단 책임자 확인"
+  ],
+  [
+    "S7 02/08–14",
+    "첫 초대 후 설치·첫 저장 확인, 긴급 수정",
+    "30~50명 순차 초대, 실패 유형과 누락 기록"
+  ],
+  [
+    "S8–9 02/15–28",
+    "자유 사용 중 치명 결함만 수정",
+    "사진 없이 동의자가 직접 전달한 집계값 수집, 192시간 관찰 확보"
+  ],
+  [
+    "S10 03/01–07",
+    "결과에 따라 개선 또는 M3 착수 결정",
+    "5명 이상 인터뷰, 지표별 분자·분모·미응답 수 기록"
+  ]
+];
+const later = [
+  [
+    "03/08–21",
+    "서버부터 구현. 기존 OpenAPI 중 계정·선택 업로드·철회만 우선 이관하고 비공개 원본 접근 차단, 위치 제거, 중복 방지 확인"
+  ],
+  [
+    "03/22–04/04",
+    "서버 발행·팟·공감·신고·차단과 관리자 최소 화면. 미승인 공개 차단, 관리자 처리 이력 확인"
+  ],
+  [
+    "04/05–18",
+    "iOS 선택 공유 연결. 같은 한국 날짜·주제로 3인 팟 생성, 1인 철회 시 팟 종료와 두 글 유지 검수. 04/18 통합 후보"
+  ],
+  [
+    "04/19–05/16",
+    "2차 비공개 오픈 100~300명. 카메라 단독과 연결 그룹 비교, 운영자 신고 대응 및 사진당 비용 집계"
+  ],
+  [
+    "05/17–23",
+    "재사용·공유·안전·운영비 검토. 카메라 단독, 최소 연결 포함, 재실험 중 결정"
+  ],
+  [
+    "05/24–06/20",
+    "iOS 출시 범위 안정화, 접근 권한·삭제·장애 복구 검수, 스토어 자료 준비. 연결 포함 시 서버와 관리자 운영 배포 및 공개 중단 훈련"
+  ],
+  [
+    "06/21–07/04",
+    "06/21 iOS 제출, 승인 후 06/28 제한 공개, 장애·신고 대응 확인 후 07/05 일반 공개 목표"
+  ],
+  [
+    "07/05–08/29",
+    "Android 7월 촬영·저장·노출, 8월 코칭·비교와 확정된 공유 기능. 제조사별 실기기 검수, 08/30 비공개 테스트 시작"
+  ],
+  [
+    "08/30–09/26",
+    "Android 결함 수정, 양 플랫폼 계약·삭제·운영 검수. 09/20 최종 후보 제출, 승인 및 운영 점검 후 09/27 양 플랫폼 일반 공개 목표"
+  ]
+];
+const checks = [
+    ['12.21–27','iOS','두 기기 확보 및 서명한 앱 실행'],
+    ['12.28–01.03','iOS','비행기 모드에서 10장 촬영 후 재실행해 열기'],
+    ['01.04–10','iOS','초점·줌과 기기별 지원값 대조'],
+    ['01.11–17','iOS','노출 고정·자동 복귀 및 실제 적용값 확인'],
+    ['01.18–24','iOS','코칭 전후 비교 및 삭제 후 재실행'],
+    ['01.25–31','iOS','100회 중 99회 이상 저장, 유실 0건, p95 2초 이내'],
+    ['01.25–31','운영','5명 중 4명이 도움 없이 2분 안에 비교 완료'],
+    ['02.01–07','서버','서버 중단 시 촬영 가능, 사진·위치·경로 전송 0건'],
+    ['02.01–07','운영','권한 복구·결함 재검수, 심사 승인 및 초대 준비'],
+    ['02.08','운영','TestFlight 첫 초대 및 설치 확인']
+  ];
+const tabs = document.querySelectorAll('button');
+const filter = document.querySelector('select');
+const list = document.querySelector('#list');
+const key = id => 'nowgether.beta.task.' + id;
+function done(id) {
+  try { return localStorage.getItem(key(id)) === '1'; }
+  catch { return false; }
+}
+function summary() {
+  const n = checks.filter((_,i) => done(i)).length;
+  const first = checks.find((_,i) => !done(i));
+  document.querySelector('#number').textContent = n + ' / 10';
+  document.querySelector('progress').value = n;
+  document.querySelector('#next').textContent = first ? '다음 검수 · ' + first[2] : '검수 기록 완료 · 베타 사용 지표 확인';
+  const days = Math.ceil((Date.parse('2027-02-08T00:00:00+09:00') - Date.now()) / 86400000);
+  document.querySelector('#days').textContent = days > 0 ? '첫 베타 목표일까지 ' + days + '일' : '첫 베타 목표일 · 2027.02.08';
+}
+let mode = 0;
+function group(title, rows) {
+  const visible = rows.filter(([,team]) => !filter.selectedIndex || team === filter.value);
+  if (!visible.length) return;
+  const section = document.createElement('section');
+  const head = document.createElement('div');
+  head.className = 'row';
+  head.innerHTML = '<b></b><small></small>';
+  head.firstChild.textContent = title;
+  section.append(head);
+  function tally() {
+    head.lastChild.textContent = section.querySelectorAll(':checked').length + ' / ' + visible.length;
+  }
+  for (const [id,team,text] of visible) {
+    const label = document.createElement('label');
+    label.innerHTML = '<input type="checkbox"><em></em><span></span>';
+    label.querySelector('em').textContent = team;
+    label.lastChild.textContent = text;
+    const input = label.firstChild;
+    input.checked = done(id);
+    input.onchange = () => {
+      try { localStorage.setItem(key(id), input.checked ? '1' : '0'); }
+      catch {
+        input.checked = !input.checked;
+        document.querySelector('#notice').textContent = '브라우저 저장 제한으로 체크를 기록하지 못했습니다.';
+      }
+      tally();
+      summary();
+    };
+    section.append(label);
+  }
+  tally();
+  list.append(section);
+}
+function render() {
+  summary();
+  list.replaceChildren();
+  tabs.forEach((tab,i) => tab.setAttribute('aria-pressed',i === mode));
+  if (mode === 0) {
+    sprints.forEach(([week,dev,ops],i) => {
+      const rows = [['dev'+i,'iOS',dev],['ops'+i,'관리자',ops]];
+      if (i === 2) rows.push(['platform','Android','공통 동작과 기기별 제약 분리']);
+      if (i === 6) rows.push([7,'서버',checks[7][2]]);
+      group(week,rows);
+    });
+  } else if (mode === 1) {
+    group('2026.12.21 – 2027.03.07 · 첫 베타',[
+      ['m0','iOS','12/21–27 · 서명과 기기 확보'],
+      ['m1','iOS','12/28–02/07 · 카메라와 코칭 배포 후보 확정'],
+      ['m2','관리자','02/08–03/07 · 첫 저장 80%, 코칭 활용 40%, 7일 후 재촬영 25% 검토']
+    ]);
+    later.forEach(([date,text],i) => {
+      const owners = ['서버','관리자','iOS','관리자','관리자','iOS','iOS','Android','Android'];
+      const rows = [['later'+i,owners[i],text]];
+      if (i === 1) rows.push(['publish','서버','발행·팟·공감·신고·차단 API']);
+      if (i === 5) rows.push(['prod','서버','공유 출시 시 운영 배포와 장애 복구'],['review','관리자','심사 권한과 공개 중단 절차 검수']);
+      group('2027 · '+date,rows);
+    });
+  } else {
+    group('첫 초대까지 필수 검수', checks.map(([date,team,text],i) => [i,team === '운영' ? '관리자' : team,date+' · '+text]));
+  }
+  if (!list.children.length) list.textContent = '이 범위에 배정된 작업이 없습니다.';
+}
+tabs.forEach((tab,i) => tab.onclick = () => {mode = i; render();});
+filter.onchange = render;
+window.addEventListener('storage',render);
+window.addEventListener('pageshow',render);
+render();
+</script>
+</html>
