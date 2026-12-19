@@ -1,5 +1,6 @@
 import SwiftUI
 import AVFoundation
+import ImageIO
 
 @main
 struct NowgetherApp: App {
@@ -11,6 +12,24 @@ struct NowgetherApp: App {
 struct Shot: Codable, Identifiable {
     let id: UUID
     let date: Date
+    // Optional fields preserve the original id/date-only library format.
+    let fileName: String?
+    let iso: Double?
+    let exposureSeconds: Double?
+    let zoom: Double?
+
+    init(date: Date, zoom: Double?, data: Data) {
+        id = UUID()
+        self.date = date
+        fileName = "photo.jpg"
+        self.zoom = zoom
+        let source = CGImageSourceCreateWithData(data as CFData, nil)
+        let properties = source.flatMap { CGImageSourceCopyPropertiesAtIndex($0, 0, nil) as? [String: Any] }
+        let exif = properties?[kCGImagePropertyExifDictionary as String] as? [String: Any]
+        iso = (exif?[kCGImagePropertyExifISOSpeedRatings as String] as? [NSNumber])?.first?.doubleValue
+        exposureSeconds = (exif?[kCGImagePropertyExifExposureTime as String] as? NSNumber)?.doubleValue
+    }
+
     var folder: URL { Library.root.appendingPathComponent(id.uuidString) }
     var file: URL { folder.appendingPathComponent("photo.jpg") }
 }
@@ -42,18 +61,21 @@ enum Library {
         return (shots, damaged)
     }
 
-    static func save(_ data: Data) throws -> Shot {
+    static func save(_ data: Data, date: Date, zoom: Double?) throws -> Shot {
         var directory = root
         try manager.createDirectory(at: directory, withIntermediateDirectories: true)
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
         try directory.setResourceValues(values)
-        let shot = Shot(id: UUID(), date: Date())
+        let shot = Shot(date: date, zoom: zoom, data: data)
         let temp = root.appendingPathComponent(".pending-" + shot.id.uuidString)
         try manager.createDirectory(at: temp, withIntermediateDirectories: false)
         defer { try? manager.removeItem(at: temp) }
         try data.write(to: temp.appendingPathComponent("photo.jpg"))
         try JSONEncoder().encode(shot).write(to: temp.appendingPathComponent("info.json"))
+        guard UIImage(contentsOfFile: temp.appendingPathComponent("photo.jpg").path) != nil else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
         try manager.moveItem(at: temp, to: shot.folder)
         guard UIImage(contentsOfFile: shot.file.path) != nil else {
             try? manager.removeItem(at: shot.folder)
@@ -146,32 +168,74 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
         }
     }
 
+    // Only accessed on the session queue. A processing callback is provisional
+    // until the matching capture has also completed without an error.
+    private struct PendingCapture {
+        let id: Int64
+        let date: Date
+        let zoom: Double?
+        var data: Data?
+    }
+    private var pending: PendingCapture?
+    #if DEBUG && targetEnvironment(simulator)
+    private var failNextSave = ProcessInfo.processInfo.arguments.contains("-failFirstSave")
+    #endif
+
     func shoot() {
         guard !busy, state == .ready else { return }
         busy = true
+        let date = Date()
         #if targetEnvironment(simulator)
-        finish(Self.sample.jpegData(compressionQuality: 0.9))
+        let sample = Self.sample.jpegData(compressionQuality: 0.9)
+        queue.async { [self] in
+            var capture = PendingCapture(id: 0, date: date, zoom: nil, data: sample)
+            #if DEBUG
+            if failNextSave {
+                failNextSave = false
+                capture.data = Data("invalid image".utf8)
+            }
+            #endif
+            finish(capture)
+        }
         #else
         queue.async { [self] in
             guard session.isRunning, !session.isInterrupted else { return finish(nil) }
             let settings = AVCapturePhotoSettings(format: [AVVideoCodecKey: AVVideoCodecType.jpeg])
+            let lens = (session.inputs.first as? AVCaptureDeviceInput)?.device
+            pending = PendingCapture(id: settings.uniqueID, date: date, zoom: lens.map { Double($0.videoZoomFactor) })
             output.capturePhoto(with: settings, delegate: self)
         }
         #endif
     }
 
     func photoOutput(_ output: AVCapturePhotoOutput, didFinishProcessingPhoto photo: AVCapturePhoto, error: Error?) {
-        finish(error == nil ? photo.fileDataRepresentation() : nil)
+        let id = photo.resolvedSettings.uniqueID
+        let data = error == nil ? photo.fileDataRepresentation() : nil
+        queue.async { [self] in
+            guard pending?.id == id else { return }
+            pending?.data = data
+        }
     }
 
-    private func finish(_ data: Data?) {
-        queue.async {
-            let shot = data.flatMap { try? Library.save($0) }
-            DispatchQueue.main.async {
-                self.busy = false
-                if let shot { self.shots.insert(shot, at: 0) }
-                else { self.error = "저장하지 못했어요. 저장 공간과 카메라를 확인하고 다시 찍어 주세요." }
-            }
+    func photoOutput(_ output: AVCapturePhotoOutput, didFinishCaptureFor settings: AVCaptureResolvedPhotoSettings, error: Error?) {
+        let id = settings.uniqueID
+        let succeeded = error == nil
+        queue.async { [self] in
+            guard let capture = pending, capture.id == id else { return }
+            pending = nil
+            finish(succeeded ? capture : nil)
+        }
+    }
+
+    private func finish(_ capture: PendingCapture?) {
+        var saved: Shot?
+        if let capture, let data = capture.data {
+            saved = try? Library.save(data, date: capture.date, zoom: capture.zoom)
+        }
+        DispatchQueue.main.async { [saved] in
+            self.busy = false
+            if let saved { self.shots.insert(saved, at: 0) }
+            else { self.error = "저장하지 못했어요. 저장 공간과 카메라를 확인하고 다시 찍어 주세요." }
         }
     }
 

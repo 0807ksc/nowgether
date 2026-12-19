@@ -30,4 +30,26 @@ final class CaptureTests: XCTestCase {
         throw XCTSkip("샘플 촬영은 시뮬레이터 전용")
         #endif
     }
+
+    #if targetEnvironment(simulator)
+    func testFailedSaveAllowsRetry() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-failFirstSave"]
+        app.launch()
+        let album = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '보관함 '")).firstMatch
+        XCTAssertTrue(album.waitForExistence(timeout: 10))
+        let count = try XCTUnwrap(Int(album.label.split(separator: " ").last.map(String.init) ?? ""))
+        app.buttons["카메라 열기"].tap()
+        app.buttons["촬영"].tap()
+        XCTAssertTrue(app.alerts.buttons["확인"].waitForExistence(timeout: 5))
+        app.alerts.buttons["확인"].tap()
+        XCTAssertTrue(app.buttons["보관함 \(count)"].exists)
+        app.buttons["촬영"].tap()
+        XCTAssertTrue(app.buttons["보관함 \(count + 1)"].waitForExistence(timeout: 5))
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.buttons["보관함 \(count + 1)"].waitForExistence(timeout: 10))
+    }
+    #endif
 }
