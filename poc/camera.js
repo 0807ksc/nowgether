@@ -354,6 +354,7 @@ function fire(){
  const {aspect,sourceRatio}=frameGeometry();
  const crop=frameSettings(frame,settings,aspect,sourceRatio);
  crop.manual=Object.keys(locks);
+ if(scene==="beta")return saveBetaShot(crop);
  if(!stream){
   crop.subject=pickedSubject(frame);
   cam.close();addPhoto(crop);return;
