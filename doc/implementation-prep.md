@@ -28,7 +28,8 @@
 [조작형 화면 설계서](../poc/storyboard.html)와 [화면별 연동 계약](storyboard.md)은 같은 32개 장면을 기준으로 한다. [카메라 지원 범위](camera.md)에 기기별 검증이 필요한 기능을 분리했다. 실제 기기로 찍은 파일은 로컬 확인 전용이다.
 
 - 웹 목업은 브라우저 저장소의 샘플 데이터로 동작한다. 화면 설계서의 장면별 실습은 저장하지 않는다.
-- 별도로 [FastAPI 서버](../api/README.md), [OpenAPI 계약](../api/openapi.json), [PostgreSQL 초기 DDL](../api/schema.sql)을 제공한다. SQLite와 PostgreSQL 16에서 동일한 회귀 시나리오를 검증했다.
+- [Spring Boot 서버](../server/README.md)는 상태 확인 API와 실행 중인 구현에서 생성한 Swagger 문서를 제공한다.
+- [FastAPI 파일럿](../api/README.md), [OpenAPI 계약](../api/openapi.json), [PostgreSQL 초기 DDL](../api/schema.sql)을 제공한다. SQLite와 PostgreSQL 16에서 동일한 회귀 시나리오를 검증했다.
 - 실기기 촬영을 먼저 검증하고 테스트 계정의 업로드와 피드 연동은 M3에서 시작한다. 공개 전 자동 심사, 운영 인증, 대량 피드 집계, 푸시 전송은 별도 구현이 필요하다.
 
 ## 구현 순서와 완료 기준
