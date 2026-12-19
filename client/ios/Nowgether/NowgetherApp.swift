@@ -20,20 +20,26 @@ enum Library {
         .appendingPathComponent("Captures", isDirectory: true)
     static let manager = FileManager.default
 
-    static func read() throws -> [Shot] {
-        guard manager.fileExists(atPath: root.path) else { return [] }
+    static func read() throws -> (shots: [Shot], damaged: Int) {
+        guard manager.fileExists(atPath: root.path) else { return ([], 0) }
         let folders = try manager.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
-        return folders.compactMap { folder -> Shot? in
+        var damaged = 0
+        let shots = folders.compactMap { folder -> Shot? in
             if folder.lastPathComponent.hasPrefix(".pending-") || folder.lastPathComponent.hasPrefix(".deleted-") {
                 try? manager.removeItem(at: folder)
                 return nil
             }
+            guard UUID(uuidString: folder.lastPathComponent) != nil else { return nil }
             guard let data = try? Data(contentsOf: folder.appendingPathComponent("info.json")),
                   let shot = try? JSONDecoder().decode(Shot.self, from: data),
                   shot.id.uuidString == folder.lastPathComponent,
-                  UIImage(contentsOfFile: shot.file.path) != nil else { return nil }
+                  UIImage(contentsOfFile: shot.file.path) != nil else {
+                damaged += 1
+                return nil
+            }
             return shot
         }.sorted { $0.date > $1.date }
+        return (shots, damaged)
     }
 
     static func save(_ data: Data) throws -> Shot {
@@ -71,6 +77,7 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
     @Published var state = State.idle
     @Published var busy = false
     @Published var shots = [Shot]()
+    @Published var damaged = 0
     @Published var error: String?
     private var active = false
 
@@ -129,7 +136,10 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
         queue.async {
             do {
                 let items = try Library.read()
-                DispatchQueue.main.async { self.shots = items }
+                DispatchQueue.main.async {
+                    self.shots = items.shots
+                    self.damaged = items.damaged
+                }
             } catch {
                 DispatchQueue.main.async { self.error = "보관함을 열 수 없어요." }
             }
@@ -249,6 +259,9 @@ struct CameraScreen: View {
         }
         .sheet(isPresented: $album, onDismiss: { if entered { camera.resume() } }) {
             NavigationStack {
+                if camera.damaged > 0 {
+                    Text("읽을 수 없는 사진 \(camera.damaged)장은 원본을 보관 중입니다.")
+                }
                 List(camera.shots) { shot in
                     if let image = UIImage(contentsOfFile: shot.file.path) {
                         Image(uiImage: image).resizable().scaledToFit()
