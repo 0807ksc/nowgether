@@ -106,7 +106,15 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
     func resume() {
         active = true
         #if targetEnvironment(simulator)
+        #if DEBUG
+        switch ProcessInfo.processInfo.environment["NOW_CAMERA_ACCESS"] {
+        case "denied": state = .denied
+        case "restricted": state = .restricted
+        default: state = .ready
+        }
+        #else
         state = .ready
+        #endif
         #else
         switch AVCaptureDevice.authorizationStatus(for: .video) {
         case .notDetermined:
@@ -294,9 +302,25 @@ struct CameraScreen: View {
                     #else
                     Preview(session: camera.session)
                     #endif
-                case .denied:
-                    Button("설정에서 카메라 허용") { UIApplication.shared.open(URL(string: UIApplication.openSettingsURLString)!) }
-                case .restricted: Text("기기에서 카메라 사용이 제한되어 있어요.")
+                case .denied, .restricted:
+                    VStack(spacing: 24) {
+                        if camera.state == .denied {
+                            Text("사진을 찍으려면 카메라 접근을 허용해 주세요.")
+                            Button("설정 열기") {
+                                if let url = URL(string: UIApplication.openSettingsURLString) {
+                                    UIApplication.shared.open(url)
+                                }
+                            }
+                        } else {
+                            Text("기기에서 카메라 사용이 제한되어 있어요.")
+                        }
+                        Button("닫기") {
+                            entered = false
+                            camera.pause()
+                        }
+                    }
+                    .multilineTextAlignment(.center)
+                    .padding()
                 case .failed: Button("카메라 다시 열기") { camera.resume() }
                 }
             }
