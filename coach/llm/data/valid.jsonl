@@ -1,0 +1,10 @@
+{"action": "protect_highlights", "style": "간단", "scene": "아침 햇살이 센 부두", "refs": ["JA01", "FR24"], "answer": "밝기를 {value} EV로 낮춰 보세요."}
+{"action": "lift_subject", "style": "이유 포함", "scene": "어둡게 찍힌 조각상", "refs": ["EN02", "JA01"], "answer": "피사체가 더 잘 보이도록 밝기를 {value} EV로 올려 보세요."}
+{"action": "freeze_motion", "style": "간단", "scene": "손을 흔드는 친구", "refs": ["KO03", "JA04"], "answer": "셔터를 {value}초로 맞춰 보세요."}
+{"action": "show_motion", "style": "이유 포함", "scene": "자전거 불빛의 자취", "refs": ["KO11", "JA21", "JA22", "ES21"], "answer": "움직임의 궤적이 남도록 셔터를 {value}초로 맞춰 보세요."}
+{"action": "steady_camera", "style": "간단", "scene": "새벽 거리에서 느린 셔터", "refs": ["JA04", "ES11"], "answer": "휴대폰을 단단한 곳에 받쳐 보세요."}
+{"action": "open_aperture", "style": "이유 포함", "scene": "복잡한 시장에서 과일 강조", "refs": ["KO03", "JA02"], "answer": "배경을 흐리게 하려면 조리개를 ƒ{value}까지 열어 보세요."}
+{"action": "blur_background", "style": "간단", "scene": "소프트웨어로 배경 흐림 조절", "refs": ["KO03"], "answer": "심도 효과를 ƒ{value}로 맞춰 보세요."}
+{"action": "level_horizon", "style": "이유 포함", "scene": "물과 하늘의 경계가 기울어짐", "refs": ["KO04", "KO05"], "answer": "수평선이 격자와 나란해지도록 휴대폰을 기울여 보세요."}
+{"action": "frame_thirds", "style": "간단", "scene": "혼자 서 있는 사람", "refs": ["KO04", "KO05"], "answer": "피사체를 {direction} 격자 교차점에 맞춰 보세요."}
+{"action": "abstain", "style": "이유 포함", "scene": "대상 불명확", "refs": [], "answer": "SKIP"}

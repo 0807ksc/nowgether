@@ -1,0 +1,60 @@
+{"action": "protect_highlights", "style": "간단", "scene": "구름이 하얗게 날아감", "refs": ["JA01", "FR24"], "answer": "밝기를 {value} EV로 낮춰 보세요."}
+{"action": "protect_highlights", "style": "이유 포함", "scene": "눈밭이 지나치게 밝음", "refs": ["JA01", "FR24"], "answer": "밝은 곳의 결이 보이도록 밝기를 {value} EV로 낮춰 보세요."}
+{"action": "protect_highlights", "style": "간단", "scene": "조명이 번진 공연장", "refs": ["JA01", "FR24"], "answer": "밝기를 {value} EV로 낮춰 보세요."}
+{"action": "protect_highlights", "style": "이유 포함", "scene": "노을 색이 옅게 찍힘", "refs": ["JA01", "FR24"], "answer": "밝은 곳의 결이 보이도록 밝기를 {value} EV로 낮춰 보세요."}
+{"action": "protect_highlights", "style": "간단", "scene": "흰 벽에 무늬가 안 보임", "refs": ["JA01", "FR24"], "answer": "밝기를 {value} EV로 낮춰 보세요."}
+{"action": "protect_highlights", "style": "이유 포함", "scene": "유리창이 눈부심", "refs": ["JA01", "FR24"], "answer": "밝은 곳의 결이 보이도록 밝기를 {value} EV로 낮춰 보세요."}
+{"action": "lift_subject", "style": "이유 포함", "scene": "역광에서 어두운 얼굴", "refs": ["EN02", "JA01"], "answer": "피사체가 더 잘 보이도록 밝기를 {value} EV로 올려 보세요."}
+{"action": "lift_subject", "style": "간단", "scene": "그늘 속 인물", "refs": ["EN02", "JA01"], "answer": "밝기를 {value} EV로 올려 보세요."}
+{"action": "lift_subject", "style": "이유 포함", "scene": "창가에 앉은 친구", "refs": ["EN02", "JA01"], "answer": "피사체가 더 잘 보이도록 밝기를 {value} EV로 올려 보세요."}
+{"action": "lift_subject", "style": "간단", "scene": "햇빛을 등진 가족", "refs": ["EN02", "JA01"], "answer": "밝기를 {value} EV로 올려 보세요."}
+{"action": "lift_subject", "style": "이유 포함", "scene": "검게 나온 강아지", "refs": ["EN02", "JA01"], "answer": "피사체가 더 잘 보이도록 밝기를 {value} EV로 올려 보세요."}
+{"action": "lift_subject", "style": "간단", "scene": "빛이 뒤에서 드는 카페", "refs": ["EN02", "JA01"], "answer": "밝기를 {value} EV로 올려 보세요."}
+{"action": "freeze_motion", "style": "간단", "scene": "뛰어가는 아이", "refs": ["KO03", "JA04"], "answer": "셔터를 {value}초로 맞춰 보세요."}
+{"action": "freeze_motion", "style": "이유 포함", "scene": "솟아오르는 물방울", "refs": ["KO03", "JA04"], "answer": "움직임을 또렷하게 담으려면 셔터를 {value}초로 맞춰 보세요."}
+{"action": "freeze_motion", "style": "간단", "scene": "점프하는 선수", "refs": ["KO03", "JA04"], "answer": "셔터를 {value}초로 맞춰 보세요."}
+{"action": "freeze_motion", "style": "이유 포함", "scene": "날아가는 새", "refs": ["KO03", "JA04"], "answer": "움직임을 또렷하게 담으려면 셔터를 {value}초로 맞춰 보세요."}
+{"action": "freeze_motion", "style": "간단", "scene": "달리는 강아지", "refs": ["KO03", "JA04"], "answer": "셔터를 {value}초로 맞춰 보세요."}
+{"action": "freeze_motion", "style": "이유 포함", "scene": "회전하는 무용수", "refs": ["KO03", "JA04"], "answer": "움직임을 또렷하게 담으려면 셔터를 {value}초로 맞춰 보세요."}
+{"action": "show_motion", "style": "이유 포함", "scene": "부드러운 물결 표현", "refs": ["KO11", "JA21", "JA22", "ES21"], "answer": "움직임의 궤적이 남도록 셔터를 {value}초로 맞춰 보세요."}
+{"action": "show_motion", "style": "간단", "scene": "불빛의 흐름 담기", "refs": ["KO11", "JA21", "JA22", "ES21"], "answer": "잔상이 남도록 셔터를 {value}초로 맞춰 보세요."}
+{"action": "show_motion", "style": "이유 포함", "scene": "지나가는 기차의 잔상", "refs": ["KO11", "JA21", "JA22", "ES21"], "answer": "움직임의 궤적이 남도록 셔터를 {value}초로 맞춰 보세요."}
+{"action": "show_motion", "style": "간단", "scene": "흐르는 계곡물", "refs": ["KO11", "JA21", "JA22", "ES21"], "answer": "잔상이 남도록 셔터를 {value}초로 맞춰 보세요."}
+{"action": "show_motion", "style": "이유 포함", "scene": "분수 줄기를 길게", "refs": ["KO11", "JA21", "JA22", "ES21"], "answer": "움직임의 궤적이 남도록 셔터를 {value}초로 맞춰 보세요."}
+{"action": "show_motion", "style": "간단", "scene": "사람들의 발걸음을 흐리게", "refs": ["KO11", "JA21", "JA22", "ES21"], "answer": "잔상이 남도록 셔터를 {value}초로 맞춰 보세요."}
+{"action": "steady_camera", "style": "간단", "scene": "어두운 야경에서 손떨림", "refs": ["JA04", "ES11"], "answer": "휴대폰을 단단한 곳에 받쳐 보세요."}
+{"action": "steady_camera", "style": "이유 포함", "scene": "긴 노출로 찍는 야시장", "refs": ["JA04", "ES11"], "answer": "흔들림을 줄이려면 휴대폰을 단단한 곳에 받쳐 보세요."}
+{"action": "steady_camera", "style": "간단", "scene": "실내 정물이 흔들림", "refs": ["JA04", "ES11"], "answer": "휴대폰을 단단한 곳에 받쳐 보세요."}
+{"action": "steady_camera", "style": "이유 포함", "scene": "야간에 간판이 흔들림", "refs": ["JA04", "ES11"], "answer": "흔들림을 줄이려면 휴대폰을 단단한 곳에 받쳐 보세요."}
+{"action": "steady_camera", "style": "간단", "scene": "낮은 조도의 전시실", "refs": ["JA04", "ES11"], "answer": "휴대폰을 단단한 곳에 받쳐 보세요."}
+{"action": "steady_camera", "style": "이유 포함", "scene": "별빛을 길게 담는 중", "refs": ["JA04", "ES11"], "answer": "흔들림을 줄이려면 휴대폰을 단단한 곳에 받쳐 보세요."}
+{"action": "open_aperture", "style": "이유 포함", "scene": "꽃 뒤의 벽이 복잡함", "refs": ["KO03", "JA02"], "answer": "배경을 흐리게 하려면 조리개를 ƒ{value}까지 열어 보세요."}
+{"action": "open_aperture", "style": "간단", "scene": "인물 뒤의 차를 흐리게", "refs": ["KO03", "JA02"], "answer": "조리개를 ƒ{value}까지 열어 보세요."}
+{"action": "open_aperture", "style": "이유 포함", "scene": "뒤쪽 가로등을 부드럽게", "refs": ["KO03", "JA02"], "answer": "배경을 흐리게 하려면 조리개를 ƒ{value}까지 열어 보세요."}
+{"action": "open_aperture", "style": "간단", "scene": "배경과 컵 분리", "refs": ["KO03", "JA02"], "answer": "조리개를 ƒ{value}까지 열어 보세요."}
+{"action": "open_aperture", "style": "이유 포함", "scene": "책에 시선 모으기", "refs": ["KO03", "JA02"], "answer": "배경을 흐리게 하려면 조리개를 ƒ{value}까지 열어 보세요."}
+{"action": "open_aperture", "style": "간단", "scene": "렌즈로 얕은 심도 표현", "refs": ["KO03", "JA02"], "answer": "조리개를 ƒ{value}까지 열어 보세요."}
+{"action": "blur_background", "style": "간단", "scene": "인물 모드로 고양이 강조", "refs": ["KO03"], "answer": "심도 효과를 ƒ{value}로 맞춰 보세요."}
+{"action": "blur_background", "style": "이유 포함", "scene": "꽃다발 뒤를 부드럽게", "refs": ["KO03"], "answer": "배경이 흐려지도록 심도 효과를 ƒ{value}로 맞춰 보세요."}
+{"action": "blur_background", "style": "간단", "scene": "배경 간판을 흐리게", "refs": ["KO03"], "answer": "심도 효과를 ƒ{value}로 맞춰 보세요."}
+{"action": "blur_background", "style": "이유 포함", "scene": "카페에서 인물 모드", "refs": ["KO03"], "answer": "배경이 흐려지도록 심도 효과를 ƒ{value}로 맞춰 보세요."}
+{"action": "blur_background", "style": "간단", "scene": "뒤쪽 의자가 시선을 끔", "refs": ["KO03"], "answer": "심도 효과를 ƒ{value}로 맞춰 보세요."}
+{"action": "blur_background", "style": "이유 포함", "scene": "초상 사진 배경 정리", "refs": ["KO03"], "answer": "배경이 흐려지도록 심도 효과를 ƒ{value}로 맞춰 보세요."}
+{"action": "level_horizon", "style": "이유 포함", "scene": "기울어진 바닷가", "refs": ["KO04", "KO05"], "answer": "수평선이 격자와 나란해지도록 휴대폰을 기울여 보세요."}
+{"action": "level_horizon", "style": "간단", "scene": "비스듬히 찍힌 호수", "refs": ["KO04", "KO05"], "answer": "수평선을 격자에 맞춰 보세요."}
+{"action": "level_horizon", "style": "이유 포함", "scene": "수평이 어긋난 강가", "refs": ["KO04", "KO05"], "answer": "수평선이 격자와 나란해지도록 휴대폰을 기울여 보세요."}
+{"action": "level_horizon", "style": "간단", "scene": "해변 사진의 경사", "refs": ["KO04", "KO05"], "answer": "수평선을 격자에 맞춰 보세요."}
+{"action": "level_horizon", "style": "이유 포함", "scene": "기울어진 일출", "refs": ["KO04", "KO05"], "answer": "수평선이 격자와 나란해지도록 휴대폰을 기울여 보세요."}
+{"action": "level_horizon", "style": "간단", "scene": "비스듬한 수평선", "refs": ["KO04", "KO05"], "answer": "수평선을 격자에 맞춰 보세요."}
+{"action": "frame_thirds", "style": "간단", "scene": "등대 옆에 여백 남기기", "refs": ["KO04", "KO05"], "answer": "피사체를 {direction} 격자 교차점에 맞춰 보세요."}
+{"action": "frame_thirds", "style": "이유 포함", "scene": "중앙의 나무를 옮겨 담기", "refs": ["KO04", "KO05"], "answer": "선택한 피사체를 {direction} 격자 교차점에 맞춰 보세요."}
+{"action": "frame_thirds", "style": "간단", "scene": "꽃의 위치 조정", "refs": ["KO04", "KO05"], "answer": "피사체를 {direction} 격자 교차점에 맞춰 보세요."}
+{"action": "frame_thirds", "style": "이유 포함", "scene": "강변의 인물과 여백", "refs": ["KO04", "KO05"], "answer": "선택한 피사체를 {direction} 격자 교차점에 맞춰 보세요."}
+{"action": "frame_thirds", "style": "간단", "scene": "멀리 보이는 작은 배", "refs": ["KO04", "KO05"], "answer": "피사체를 {direction} 격자 교차점에 맞춰 보세요."}
+{"action": "frame_thirds", "style": "이유 포함", "scene": "격자 위에 건물 배치", "refs": ["KO04", "KO05"], "answer": "선택한 피사체를 {direction} 격자 교차점에 맞춰 보세요."}
+{"action": "abstain", "style": "이유 포함", "scene": "정보 부족", "refs": [], "answer": "SKIP"}
+{"action": "abstain", "style": "간단", "scene": "조정 불가", "refs": [], "answer": "SKIP"}
+{"action": "abstain", "style": "이유 포함", "scene": "신뢰도 낮음", "refs": [], "answer": "SKIP"}
+{"action": "abstain", "style": "간단", "scene": "의도 미확인", "refs": [], "answer": "SKIP"}
+{"action": "abstain", "style": "이유 포함", "scene": "설정 한계", "refs": [], "answer": "SKIP"}
+{"action": "abstain", "style": "간단", "scene": "변경 필요 없음", "refs": [], "answer": "SKIP"}

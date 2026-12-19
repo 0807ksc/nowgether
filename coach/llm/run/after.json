@@ -1,0 +1,268 @@
+{
+  "metrics": {
+    "mean_token_nll": 0.02600087698941168,
+    "total": 20,
+    "exact": 18,
+    "accepted_phrases": 16,
+    "skips": 2,
+    "numeric_outputs": 0
+  },
+  "predictions": [
+    {
+      "action": "protect_highlights",
+      "style": "이유 포함",
+      "scene": "폭포 물보라가 새하얌",
+      "refs": [
+        "JA01",
+        "FR24"
+      ],
+      "answer": "밝은 곳의 결이 보이도록 밝기를 {value} EV로 낮춰 보세요.",
+      "raw": "밝은 곳의 결이 보이도록 밝기를 {value} EV로 낮춰 보세요.",
+      "exact": true,
+      "approved": "밝은 곳의 결이 보이도록 밝기를 {value} EV로 낮춰 보세요."
+    },
+    {
+      "action": "protect_highlights",
+      "style": "간단",
+      "scene": "실루엣 뒤로 밝게 뜬 하늘",
+      "refs": [
+        "JA01",
+        "FR24"
+      ],
+      "answer": "밝기를 {value} EV로 낮춰 보세요.",
+      "raw": "밝기를 {value} EV로 낮춰 보세요.",
+      "exact": true,
+      "approved": "밝기를 {value} EV로 낮춰 보세요."
+    },
+    {
+      "action": "lift_subject",
+      "style": "간단",
+      "scene": "석양 앞의 졸업생",
+      "refs": [
+        "EN02",
+        "JA01"
+      ],
+      "answer": "밝기를 {value} EV로 올려 보세요.",
+      "raw": "밝기를 {value} EV로 올려 보세요.",
+      "exact": true,
+      "approved": "밝기를 {value} EV로 올려 보세요."
+    },
+    {
+      "action": "lift_subject",
+      "style": "이유 포함",
+      "scene": "창을 등진 연주자의 표정",
+      "refs": [
+        "EN02",
+        "JA01"
+      ],
+      "answer": "피사체가 더 잘 보이도록 밝기를 {value} EV로 올려 보세요.",
+      "raw": "피사체가 더 잘 보이도록 밝기를 {value} EV로 올려 보세요.",
+      "exact": true,
+      "approved": "피사체가 더 잘 보이도록 밝기를 {value} EV로 올려 보세요."
+    },
+    {
+      "action": "freeze_motion",
+      "style": "이유 포함",
+      "scene": "튕겨 오르는 테니스공",
+      "refs": [
+        "KO03",
+        "JA04"
+      ],
+      "answer": "움직임을 또렷하게 담으려면 셔터를 {value}초로 맞춰 보세요.",
+      "raw": "움직임을 또렷하게 담으려면 셔터를 {value}초로 맞춰 보세요.",
+      "exact": true,
+      "approved": "움직임을 또렷하게 담으려면 셔터를 {value}초로 맞춰 보세요."
+    },
+    {
+      "action": "freeze_motion",
+      "style": "간단",
+      "scene": "바람에 흩날리는 꽃잎을 또렷하게",
+      "refs": [
+        "KO03",
+        "JA04"
+      ],
+      "answer": "셔터를 {value}초로 맞춰 보세요.",
+      "raw": "셔터를 {value}초로 맞춰 보세요.",
+      "exact": true,
+      "approved": "셔터를 {value}초로 맞춰 보세요."
+    },
+    {
+      "action": "show_motion",
+      "style": "간단",
+      "scene": "회전목마의 빛이 길게 이어지게",
+      "refs": [
+        "KO11",
+        "JA21",
+        "JA22",
+        "ES21"
+      ],
+      "answer": "잔상이 남도록 셔터를 {value}초로 맞춰 보세요.",
+      "raw": "잔상이 남도록 셔터를 {value}초로 맞춰 보세요.",
+      "exact": true,
+      "approved": "잔상이 남도록 셔터를 {value}초로 맞춰 보세요."
+    },
+    {
+      "action": "show_motion",
+      "style": "이유 포함",
+      "scene": "비 오는 골목의 빗줄기",
+      "refs": [
+        "KO11",
+        "JA21",
+        "JA22",
+        "ES21"
+      ],
+      "answer": "움직임의 궤적이 남도록 셔터를 {value}초로 맞춰 보세요.",
+      "raw": "움직임의 궤적이 남도록 셔터를 {value}초로 맞춰 보세요.",
+      "exact": true,
+      "approved": "움직임의 궤적이 남도록 셔터를 {value}초로 맞춰 보세요."
+    },
+    {
+      "action": "steady_camera",
+      "style": "이유 포함",
+      "scene": "밤하늘 촬영 중 손떨림",
+      "refs": [
+        "JA04",
+        "ES11"
+      ],
+      "answer": "흔들림을 줄이려면 휴대폰을 단단한 곳에 받쳐 보세요.",
+      "raw": "휴대폰을 단단한 곳에 받쳐 보세요.",
+      "exact": false,
+      "approved": null
+    },
+    {
+      "action": "steady_camera",
+      "style": "간단",
+      "scene": "양초만 켠 방 안에서 흔들림",
+      "refs": [
+        "JA04",
+        "ES11"
+      ],
+      "answer": "휴대폰을 단단한 곳에 받쳐 보세요.",
+      "raw": "휴대폰을 단단한 곳에 받쳐 보세요.",
+      "exact": true,
+      "approved": "휴대폰을 단단한 곳에 받쳐 보세요."
+    },
+    {
+      "action": "open_aperture",
+      "style": "간단",
+      "scene": "여행지의 군중을 흐리게",
+      "refs": [
+        "KO03",
+        "JA02"
+      ],
+      "answer": "조리개를 ƒ{value}까지 열어 보세요.",
+      "raw": "조리개를 ƒ{value}까지 열어 보세요.",
+      "exact": true,
+      "approved": "조리개를 ƒ{value}까지 열어 보세요."
+    },
+    {
+      "action": "open_aperture",
+      "style": "이유 포함",
+      "scene": "뒤쪽 잔가지를 흐리게 담고 싶은 새 사진",
+      "refs": [
+        "KO03",
+        "JA02"
+      ],
+      "answer": "배경을 흐리게 하려면 조리개를 ƒ{value}까지 열어 보세요.",
+      "raw": "조리개를 ƒ{value}까지 열어 보세요.",
+      "exact": false,
+      "approved": null
+    },
+    {
+      "action": "blur_background",
+      "style": "이유 포함",
+      "scene": "피사체 뒤 책장 무늬가 선명한 인물 모드",
+      "refs": [
+        "KO03"
+      ],
+      "answer": "배경이 흐려지도록 심도 효과를 ƒ{value}로 맞춰 보세요.",
+      "raw": "배경이 흐려지도록 심도 효과를 ƒ{value}로 맞춰 보세요.",
+      "exact": true,
+      "approved": "배경이 흐려지도록 심도 효과를 ƒ{value}로 맞춰 보세요."
+    },
+    {
+      "action": "blur_background",
+      "style": "간단",
+      "scene": "심도 효과로 눈사람 강조",
+      "refs": [
+        "KO03"
+      ],
+      "answer": "심도 효과를 ƒ{value}로 맞춰 보세요.",
+      "raw": "심도 효과를 ƒ{value}로 맞춰 보세요.",
+      "exact": true,
+      "approved": "심도 효과를 ƒ{value}로 맞춰 보세요."
+    },
+    {
+      "action": "level_horizon",
+      "style": "간단",
+      "scene": "가로로 비뚤어진 저수지",
+      "refs": [
+        "KO04",
+        "KO05"
+      ],
+      "answer": "수평선을 격자에 맞춰 보세요.",
+      "raw": "수평선을 격자에 맞춰 보세요.",
+      "exact": true,
+      "approved": "수평선을 격자에 맞춰 보세요."
+    },
+    {
+      "action": "level_horizon",
+      "style": "이유 포함",
+      "scene": "섬 뒤 수평선이 비스듬함",
+      "refs": [
+        "KO04",
+        "KO05"
+      ],
+      "answer": "수평선이 격자와 나란해지도록 휴대폰을 기울여 보세요.",
+      "raw": "수평선이 격자와 나란해지도록 휴대폰을 기울여 보세요.",
+      "exact": true,
+      "approved": "수평선이 격자와 나란해지도록 휴대폰을 기울여 보세요."
+    },
+    {
+      "action": "frame_thirds",
+      "style": "이유 포함",
+      "scene": "들판의 풍차 옆으로 시선이 흐르게",
+      "refs": [
+        "KO04",
+        "KO05"
+      ],
+      "answer": "선택한 피사체를 {direction} 격자 교차점에 맞춰 보세요.",
+      "raw": "선택한 피사체를 {direction} 격자 교차점에 맞춰 보세요.",
+      "exact": true,
+      "approved": "선택한 피사체를 {direction} 격자 교차점에 맞춰 보세요."
+    },
+    {
+      "action": "frame_thirds",
+      "style": "간단",
+      "scene": "먼 산과 정자 사이 여백",
+      "refs": [
+        "KO04",
+        "KO05"
+      ],
+      "answer": "피사체를 {direction} 격자 교차점에 맞춰 보세요.",
+      "raw": "피사체를 {direction} 격자 교차점에 맞춰 보세요.",
+      "exact": true,
+      "approved": "피사체를 {direction} 격자 교차점에 맞춰 보세요."
+    },
+    {
+      "action": "abstain",
+      "style": "간단",
+      "scene": "촬영 모드가 지원하지 않음",
+      "refs": [],
+      "answer": "SKIP",
+      "raw": "SKIP",
+      "exact": true,
+      "approved": null
+    },
+    {
+      "action": "abstain",
+      "style": "이유 포함",
+      "scene": "근거가 서로 충돌함",
+      "refs": [],
+      "answer": "SKIP",
+      "raw": "SKIP",
+      "exact": true,
+      "approved": null
+    }
+  ]
+}

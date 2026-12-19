@@ -1,0 +1,38 @@
+{
+  "protect_highlights": {
+    "short": "밝기를 {value} EV로 낮춰 보세요.",
+    "full": "밝은 곳의 결이 보이도록 밝기를 {value} EV로 낮춰 보세요."
+  },
+  "lift_subject": {
+    "short": "밝기를 {value} EV로 올려 보세요.",
+    "full": "피사체가 더 잘 보이도록 밝기를 {value} EV로 올려 보세요."
+  },
+  "freeze_motion": {
+    "short": "셔터를 {value}초로 맞춰 보세요.",
+    "full": "움직임을 또렷하게 담으려면 셔터를 {value}초로 맞춰 보세요."
+  },
+  "show_motion": {
+    "short": "잔상이 남도록 셔터를 {value}초로 맞춰 보세요.",
+    "full": "움직임의 궤적이 남도록 셔터를 {value}초로 맞춰 보세요."
+  },
+  "steady_camera": {
+    "short": "휴대폰을 단단한 곳에 받쳐 보세요.",
+    "full": "흔들림을 줄이려면 휴대폰을 단단한 곳에 받쳐 보세요."
+  },
+  "open_aperture": {
+    "short": "조리개를 ƒ{value}까지 열어 보세요.",
+    "full": "배경을 흐리게 하려면 조리개를 ƒ{value}까지 열어 보세요."
+  },
+  "blur_background": {
+    "short": "심도 효과를 ƒ{value}로 맞춰 보세요.",
+    "full": "배경이 흐려지도록 심도 효과를 ƒ{value}로 맞춰 보세요."
+  },
+  "level_horizon": {
+    "short": "수평선을 격자에 맞춰 보세요.",
+    "full": "수평선이 격자와 나란해지도록 휴대폰을 기울여 보세요."
+  },
+  "frame_thirds": {
+    "short": "피사체를 {direction} 격자 교차점에 맞춰 보세요.",
+    "full": "선택한 피사체를 {direction} 격자 교차점에 맞춰 보세요."
+  }
+}

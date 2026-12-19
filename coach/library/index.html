@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>한 장을 읽는 법 · nowgether</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f8f9fc;color:#171a28;font:16px/1.65 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo",sans-serif;letter-spacing:-.025em;word-break:keep-all}
+main,header{width:min(1100px,92vw);margin:auto}header,.row,nav,.filters{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header{padding:21px 0;border-bottom:1px solid #dde1ed;justify-content:space-between}
+a{color:#4f37bf;text-decoration:none}a:hover{text-decoration:underline}nav a{font-size:14px;color:#40425c;padding:6px}strong{font-weight:720}
+.logo{font-weight:800;letter-spacing:-.04em;font-size:20px;display:flex;gap:8px;align-items:center}
+svg{width:35px}section{margin:46px 0 72px;scroll-margin-top:20px}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(32px,4.7vw,52px);letter-spacing:-.06em;line-height:1.26;margin:8px 0 14px}
+h2{font-size:30px;letter-spacing:-.05em;margin:3px 0 8px}h3{font-size:19px;line-height:1.4;margin:4px 0 9px}
+p{color:#505570;margin-bottom:10px}small,.meta{color:#62677b;font-size:13px;font-variant-numeric:tabular-nums}
+.eyebrow{color:#6342d1;font:bold 12px/1.6 -apple-system,sans-serif;letter-spacing:.11em}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin:18px 0}
+article,.note{background:#fff;border:1px solid #e1e4ef;border-radius:18px;overflow:hidden}
+.photo{width:100%;aspect-ratio:1.5;display:block;background:#e9ebf4;object-fit:contain}
+.tree{width:100%;aspect-ratio:1.5;background:url(photos/tree.jpg) 50% 0/100% auto no-repeat}
+.pad,.note{padding:18px}.note{background:#edeaff;color:#342765;border-color:#e1dafb}
+button,select,input{appearance:none;background:white;border:1px solid #d9dbea;border-radius:32px;font:inherit;font-size:14px;color:#484861;padding:9px 16px;cursor:pointer}
+button[aria-pressed=true]{background:#382586;color:white;border-color:#382586}
+button:hover,select:hover{border-color:#6342d1}select{max-width:100%;padding-right:26px;background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1 L6 6 L11 1' fill='none' stroke='%23202030'/%3E%3C/svg%3E") no-repeat right 10px center}
+.filters{margin:18px 0;gap:8px}.tip{font-weight:650;color:#43338d;margin-top:9px}.label{display:inline-block;font-size:12px;font-weight:650;padding:3px 9px;border-radius:12px;background:#e6f7f3;color:#006b56}.warn{background:#fff0da;color:#8e4d00}
+.experiment{display:grid;grid-template-columns:1fr 1fr;gap:14px}.demo{padding:24px}.demo h3{font-size:22px;margin:14px 0}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px}details{border-top:1px solid #e1e4ef;padding:13px 0}summary{cursor:pointer;font-weight:650;overflow-wrap:anywhere}
+details p{margin-top:8px}#gallery p{font-size:14px}#gallery .tip{font-size:15px}summary span{font-size:12px;margin-right:10px;display:inline-block;color:#5943b3}
+input{cursor:text;min-width:0;width:min(100%,300px)}
+:focus-visible{outline:3px solid #7257ec;outline-offset:3px}
+@media(max-width:830px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}#tree{grid-template-columns:1fr}.experiment{grid-template-columns:1fr}}
+@media(max-width:540px){.grid{grid-template-columns:1fr}section{margin:28px 0 44px}header{gap:5px;padding:14px 0}nav{gap:3px}.pad,.note,.demo{padding:15px}h2{font-size:25px}nav a{font-size:13px}}
+</style>
+<header><div class="logo"><svg viewBox="0 0 40 26" fill="none" stroke-width="4"><defs><linearGradient id="ring"><stop stop-color="#fa708b"/><stop offset=".45" stop-color="#7245ed"/><stop offset="1" stop-color="#31bfc2"/></linearGradient></defs><g stroke="url(#ring)"><circle cx="13" cy="13" r="10"/><circle cx="27" cy="13" r="10"/></g></svg>nowgether</div><nav><a href="#lab">코칭 비교</a><a href="#photos">사진 16</a><a href="#test">학습 결과</a><a href="#sources">출처 27</a></nav></header>
+<main>
+<section><div class="eyebrow">PHOTO STUDY &nbsp; / &nbsp; 01</div><h1>같은 나무, 세 가지 노출</h1>
+<p>나뭇잎의 그늘과 길의 밝기를 비교해 보세요. 촬영 의도를 바꾸면 같은 사진에서도 제안이 달라집니다.</p>
+<div class="filters" id="intent"><button aria-pressed="true">잎을 밝게</button><button aria-pressed="false">밝은 곳 보호</button></div>
+<div class="grid" id="tree" aria-live="polite"></div><div class="note" id="explain"></div>
+<small>W.carter · <a href="photos/tree.jpg">원본 보기</a> · <a id="treeCredit">출처 및 CC0</a>　세 장을 합친 원본에서 밝기를 측정했습니다. 기기 범위와 촬영 의도는 검증용 가정입니다.</small></section>
+<section id="lab"><div class="eyebrow">02 &nbsp; / &nbsp; SWIFT</div><h2>의도가 달라지면</h2>
+<p>Swift 엔진이 가상 측정값을 받아 낸 실제 결과입니다. 설정 하나를 바꿀 때 나머지가 어떻게 따라가는지 확인하세요.</p>
+<div class="filters" id="goals"></div><div id="compare" class="experiment" aria-live="polite"></div>
+</section>
+<section id="photos"><div class="eyebrow">03 &nbsp; / &nbsp; FIELD NOTES</div><h2>사진을 보며 살핀 단서</h2>
+<p>16개 파일을 직접 검토한 관찰 메모입니다. 사진을 누르면 원본이 열립니다. 촬영값은 원본에 남아 있을 때만 표시합니다.</p>
+<div class="filters" id="topics"></div><div class="grid" id="gallery"></div></section>
+<section id="test"><div class="eyebrow">04 &nbsp; / &nbsp; LANGUAGE</div><h2>짧은 문장을 얼마나 정확히 전달할까?</h2>
+<p>동작과 말투를 지정하고 한국어 문장을 비교했습니다. 학습 60개, 검증 10개, 평가 20개로 나눴습니다.</p>
+<div class="grid" id="scores"></div><div class="note">학습 모델은 휴대폰 고정과 조리개 열기 두 문항에서 이유를 생략했습니다. 앱에서는 검증된 고정 문구를 먼저 사용합니다. 새 장면 설명에 익숙한 정답 문구를 재현하는 시험으로, 사진 인식이나 추천 품질은 별도로 검증해야 합니다.</div></section>
+<section id="sources"><div class="eyebrow">05 &nbsp; / &nbsp; SOURCES</div><h2>코칭에 참고한 글</h2><p>한국어·영어·스페인어·일본어·프랑스어 원문과 검토 범위를 확인할 수 있습니다.</p>
+<div class="filters"><select id="lang" aria-label="언어"><option value="">모든 언어</option><option value="ko">한국어</option><option value="en">영어</option><option value="es">스페인어</option><option value="ja">일본어</option><option value="fr">프랑스어</option></select>
+<input type="search" id="q" placeholder="노출, ISO, 패닝, 구도…" aria-label="자료 검색"><span id="count" class="meta"></span></div><div id="list"></div></section></main>
+<script src="review-data.js"></script>
+<script>
+const $=x=>document.getElementById(x), esc=x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+function filters(id,labels,show){
+ const bar=$(id);bar.replaceChildren();labels.forEach((label,i)=>{const b=document.createElement('button');b.textContent=label;b.onclick=()=>{Array.from(bar.children).forEach((v,j)=>v.setAttribute('aria-pressed',j===i));show(i)};bar.append(b)});bar.firstChild.click()
+}
+const link=(url,title)=>'<a target="_blank" rel="noopener noreferrer" href="'+esc(url)+'">'+esc(title)+'</a>';
+const pct=v=>(100*v).toFixed(1)+'%';
+$('treeCredit').href=study.photos[0].url;
+filters('intent',['잎을 밝게','밝은 곳 보호'],i=>{
+ $('tree').innerHTML=study.photos[0].stats.map((s,j)=>{
+ let c=study.cases[11+j*2+i];return '<article><div role="img" aria-label="나무 노출 '+(j+1)+'" class="tree" style="background-position-y:'+j*50+'%"></div><div class="pad"><div class="row"><strong>'+['위 · 밝게','가운데 · 표준','아래 · 어둡게'][j]+'</strong><span class="label '+(c.matches?'':'warn')+'">'+(c.matches?'예상 일치':'재검토')+'</span></div><small>화면 평균 '+pct(s.luma)+' · 잎 영역 '+pct(s.treeLuma)+'</small><div class="tip">'+(c.output.message||'현재 설정 유지')+'</div></div></article>'
+ }).join('');
+ $('explain').textContent=i?'세 사진 모두 완전히 포화된 색 채널의 면적이 기준에 못 미쳤습니다. 눈으로 밝아 보이는 첫 컷도 엔진은 더 어둡게 하라고 권하지 않았습니다.':'표준 노출도 잎 영역의 밝기가 25.7%라서 28% 기준을 밑돌았습니다. 여기서는 표준 컷에 개입하지 않기를 기대했습니다. 밝은 길과 잎의 차이를 함께 보는 추가 검증이 필요합니다.'
+});
+const groups=[[6,7],[4,5],[9,10],[0,1],[17,18],[19,20],[2,3,8]];
+filters('goals',['움직임','역광','배경 흐림','구도','성곽','바다','기타'],i=>{
+ $('compare').innerHTML=groups[i].map(j=>{let c=study.cases[j],o=c.output;return '<article class="demo"><span class="label">'+esc(c.title)+'</span><h3>'+esc(o.message||'현재 설정 유지')+'</h3><p>'+(o.estimatedAutoISO?'1/100초 · ISO 800에서 예상 ISO '+Math.round(o.estimatedAutoISO):esc(c.kind))+'</p><details><summary>입력과 판단 근거</summary><pre>'+esc(JSON.stringify({input:c.input,output:o},null,2))+'</pre></details></article>'}).join('')
+});
+const sets=[[0,6,7,2,8,11,4,3,5,1,9,10,12,13,14,15],[0,1,6,10,11,12],[2,5,8],[3,4,7,9],[13,14,15]];
+function exif(s){if(!s.iso||!s.fNumber||!s.exposureSeconds)return '개별 촬영값 미확인';let t=s.exposureSeconds;return 'ƒ'+s.fNumber+'　'+(t<1?'1/'+Math.round(1/t):t)+'초　ISO '+s.iso}
+filters('topics',['전체','빛과 명암','움직임과 흐림','구도와 거리','반복 무늬'],i=>{
+ $('gallery').innerHTML=sets[i].map(j=>{let p=study.photos[j];return '<article><a target="_blank" rel="noopener" href="photos/'+esc(p.file)+'"><img loading="lazy" class="photo" alt="'+esc(p.label)+'" src="'+esc(p.preview)+'"></a><div class="pad"><small>'+esc(exif(p.stats[0]))+'</small><h3>'+esc(p.label)+'</h3><p>'+esc(p.strength)+' '+esc(p.caution)+'</p><p class="tip">'+esc(p.tip)+'</p><small>'+link(p.url,p.author)+' · '+link(p.license_url,p.license)+'</small></div></article>'}).join('')
+});
+$('scores').innerHTML=[['기본 Qwen3-4B',study.before.exact],['LoRA 적용',study.after.exact],['고정 문구',20]].map(([label,v])=>'<article class="demo">'+label+'<h2>'+v+' / 20</h2></article>').join('');
+function search(){const entries=study.sources.filter(r=>(!$('lang').value||r.lang===$('lang').value)&&JSON.stringify(r).toLowerCase().includes($('q').value.trim().toLowerCase()));$('count').textContent=entries.length+'건';$('list').innerHTML=entries.map(r=>'<details><summary><span>'+esc(r.id)+' · '+esc(r.role)+'</span>'+esc(r.title)+'</summary><p>'+esc(r.finding)+'</p><p>'+esc(r.limitation)+'</p>'+link(r.url,'원문 열기 ↗')+'</details>').join('')||'<p>다른 키워드로 검색해 보세요.</p>'}
+$('q').oninput=search;$('lang').onchange=search;search()
+</script></html>

@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#11101b">
+<title>움직이는 순간 · nowgether</title>
+<link rel="icon" href="icons/03.svg?v=4">
+<style>
+@font-face{font-family:Pretendard;src:url("assets/PretendardVariable.woff2") format("woff2");font-weight:100 900;font-display:swap}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;min-height:100dvh;background:#11101b;color:#fff;font:15px/1.4 Pretendard,"Apple SD Gothic Neo",sans-serif;letter-spacing:-.025em}
+a,button{display:inline-flex;align-items:center;justify-content:center;color:inherit;background:none;border:0;text-decoration:none;font:inherit;letter-spacing:inherit;font-weight:630;cursor:pointer;gap:7px;padding:0;min-height:42px;border-radius:30px}
+button:focus-visible,a:focus-visible,canvas:focus-visible{outline:3px solid #73f5d8;outline-offset:1px}
+header,main{width:min(100%,780px);margin:auto;padding-inline:clamp(14px,4vw,25px)}
+header,nav,footer,.tools,.row{display:flex;align-items:center}
+header{justify-content:space-between;padding-block:calc(env(safe-area-inset-top) + 11px) 12px}
+.logo{font-size:22px;font-weight:830;letter-spacing:-.06em;gap:5px}
+.logo img{width:31px}
+#quit{font-size:13px;background:#ffffff14;padding-inline:15px}
+nav{border-radius:34px;background:#282736;width:max-content;margin:0 auto 18px;padding:4px}
+nav button{padding:0 22px;color:#c5c4d6;font-size:14px}
+nav button[aria-pressed=true]{background:#faf9ff;color:#1b1a27}
+main{text-align:center;display:flex;flex-direction:column;justify-content:center;min-height:calc(100dvh - 99px - env(safe-area-inset-top));padding-bottom:calc(15px + env(safe-area-inset-bottom))}
+.row,footer{justify-content:space-between;gap:8px}
+.row{margin-top:16px}
+h1{font-size:20px;letter-spacing:-.05em;line-height:1.2;margin:0}
+.download{color:#d9d6e9;min-height:34px;font-size:13px;gap:4px}
+.download svg{width:17px}
+.stage{position:relative;display:grid;place-items:center;isolation:isolate}
+video,canvas{display:block;width:100%;max-height:max(230px,calc(100dvh - 325px - env(safe-area-inset-bottom) - env(safe-area-inset-top)));border-radius:22px;aspect-ratio:4/3;object-fit:contain;max-width:max(307px,calc((100dvh - 325px) * 1.3333));background:#161520}
+video{width:100%}
+canvas,#orbit{aspect-ratio:1;width:min(100%,max(230px,calc(100dvh - 325px - env(safe-area-inset-bottom) - env(safe-area-inset-top))))}
+canvas{touch-action:none;cursor:grab}
+canvas:active{cursor:grabbing}
+footer{margin-top:16px}
+#scrub{display:flex;align-items:center;gap:12px;min-height:34px;font-size:12px;font-variant-numeric:tabular-nums;color:#d8d5ea}
+#scrub input{width:100%;min-width:0;accent-color:#70efd6;height:24px;cursor:pointer}
+#scrub+footer{margin-top:8px}
+@media(min-width:600px) and (min-height:551px){
+ main{max-width:min(780px,max(495px,calc((100dvh - 325px) * 1.333 + 50px)))}
+ main:has(#park[aria-pressed=true]){max-width:min(780px,max(495px,calc(100dvh - 275px)))}
+}
+
+p{margin:3px 0 0;text-align:left;color:#b6b5c6;font-size:14px}
+.tools{gap:8px;flex-wrap:wrap}
+.tools button{border-radius:24px;background:#2d2a40;padding:0 16px;font-size:14px}
+#toggle{background:#72f0d1;color:#101a1c}
+small{font-size:12px;color:#b6b5c6}
+@media(max-width:460px){
+ header{padding-bottom:8px}.logo{font-size:19px}.logo img{width:27px}
+ nav button{padding-inline:17px}nav{margin-bottom:14px}
+ h1{font-size:18px}.tools button{font-size:13px;padding-inline:12px}
+ small{font-size:11px}p{font-size:13px}
+}
+@media(max-height:550px) and (orientation:landscape){
+ header{position:absolute;right:12px;width:auto;z-index:2}.logo{display:none}nav{margin:0 auto 8px}
+ main{max-width:94%;padding-top:10px}
+ video,canvas,#orbit{max-height:59dvh;width:auto;max-width:100%}
+ .row{margin-top:6px}footer{margin-top:4px}
+}
+</style>
+<script src="moments.js?v=2" defer></script>
+</head>
+<body>
+<header><a href="index.html" class="logo"><img src="icons/03.svg?v=4" alt="">nowgether</a><a id="quit" href="index.html">앱으로 돌아가기</a></header>
+<main>
+<nav aria-label="샘플 선택"><button id="sea" aria-pressed="true">서윤의 바다</button><button id="park" aria-pressed="false">민준의 야구장</button></nav>
+<div class="stage">
+ <video id="surf" playsinline muted loop preload="metadata" poster="assets/surf.webp" src="assets/moments/breeze.mp4" aria-label="파도와 머리카락이 움직이는 바다"></video>
+ <video id="orbit" playsinline muted loop preload="none" src="assets/moments/ballpark.mp4" hidden aria-label="야구장 시점 이동"></video>
+ <canvas id="view" width="1056" height="1056" hidden tabindex="0" aria-label="야구장 공간 사진. 드래그 또는 방향키로 시점 이동"></canvas>
+</div>
+<div class="row"><h1>바다 보러 훌쩍 떠난 하루</h1><a class="download" href="assets/moments/breeze.mp4" download><svg viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>MP4 저장</a></div>
+<p id="hint" role="status"></p>
+<div id="scrub"><span>0:00</span><input type="range" aria-label="재생 위치" min="0" max="5" step=".01" value="0"><span>0:05</span></div>
+<footer><div class="tools"><button id="toggle">재생</button><button id="sound">소리 켜기</button><button id="reset" hidden>정면으로</button></div><small>5초 · 합성 영상과 소리</small></footer>
+</main>
+</body></html>

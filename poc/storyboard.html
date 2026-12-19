@@ -1,0 +1,36 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>nowgether · 화면 설계서</title>
+<link rel="stylesheet" href="design.css">
+<style>
+body{background:#f6f7fb;color:#181829}
+header,main{max-width:1280px;margin:auto;padding:0 32px}
+header{display:flex;align-items:center;gap:16px;height:78px}header b{font-size:24px;font-weight:850;letter-spacing:-.062em}header span{color:#737387}a{color:var(--purple);font-weight:650;text-decoration:none}header a{margin-left:auto}
+main{display:grid;grid-template-columns:212px minmax(320px,383px) minmax(320px,1fr);gap:30px;align-items:start;padding-bottom:40px}
+nav{max-height:calc(100dvh - 98px);overflow:auto;scrollbar-width:thin}nav button{width:100%;text-align:left;justify-content:flex-start;padding:11px 9px;border-radius:10px;font-size:14px}
+nav button span{font:12px monospace;color:#838398}nav button.on{background:#e9e5ff;color:#5837dd}
+iframe{width:100%;height:clamp(640px,100dvh - 110px,825px);background:white;border:6px solid #1b1b25;border-radius:32px;box-shadow:0 14px 42px #17164619;display:block}
+section{padding:27px;background:white;border:1px solid #e8e9f1;border-radius:22px}h1{font-size:27px;margin:10px 0 5px}p,dd{line-height:1.64;color:#505363}dt{font-weight:740;margin:15px 0 3px}dd{margin:0}code{display:block;background:#f5f4fc;padding:12px;border-radius:12px;line-height:1.6;color:#4632b3}footer{display:flex;gap:6px;flex-wrap:wrap}footer button{padding:7px 12px;background:var(--tint);color:var(--purple);border-radius:12px;font-size:14px}.number{font-weight:750;color:var(--purple)}select{display:none}
+@media(max-width:990px){nav{display:none}main{grid-template-columns:1fr 1fr;gap:15px;padding-inline:15px}select{display:block;grid-column:1/-1;padding:10px;border-radius:10px;background:white;font:inherit}}
+@media(max-width:690px){main{grid-template-columns:minmax(0,1fr);max-width:430px}header{padding-inline:16px;height:64px}header b{font-size:21px}section{padding:20px}iframe{height:675px}}
+</style>
+<header><b>nowgether</b><span>화면 설계서</span><a href="index.html">앱 열기 ↗</a></header>
+<main><nav></nav><select aria-label="화면 선택"></select><iframe title="조작 가능한 화면 예시" allow="camera 'none'"></iframe><section></section></main>
+<script src="board-data.js?v=14.2"></script><script>
+const num=i=>'S'+String(i+1).padStart(2,'0'), nav=document.querySelector('nav'), select=document.querySelector('select');
+nav.innerHTML=frames.map(([id,name],i)=>`<button data-id="${id}"><span>${num(i)}</span> ${name}</button>`).join('');
+select.innerHTML=frames.map(([id,name],i)=>`<option value="${id}">${num(i)} · ${name}</option>`).join('');
+function show(){
+ const request=location.hash.slice(1);
+ const target=({video:'camera',night:'camera',portrait:'depth',exposure:'tools'})[request]||request;
+ const i=Math.max(0,frames.findIndex(f=>f[0]===target));
+ const [id,name,area,goal,rule,flow,err,tech,api,links]=frames[i];select.value=id;
+ document.querySelector('iframe').src='index.html?v=14.2&scene='+id;
+ nav.querySelector('.on')?.classList.remove('on');nav.children[i].classList.add('on');nav.children[i].scrollIntoView({block:'nearest'});window.scrollTo(0,0);
+ document.querySelector('section').innerHTML=`<div class="row"><span class="number">${num(i)} / ${frames.length}　·　${area}</span><button data-id="${id}" class="link">장면 초기화</button></div>
+ <h1>${name}</h1><p>${goal}</p><dl>${[rule,flow,err,tech].map((v,j)=>'<dt>'+['표시 기준','사용자 동작','예외와 복구','구현 기술'][j]+'</dt><dd>'+v+'</dd>').join('')}</dl><code>${api}</code>
+ <dl><dt>이어지는 화면</dt></dl><footer>${links.split(',').map(k=>'<button data-id="'+k+'">'+frames.find(f=>f[0]===k)[1]+'</button>').join('')}</footer><br><small>예시 데이터로 동작합니다. 변경 내용은 장면을 바꾸면 초기화됩니다. 기기 연결은 앱에서 시험하세요.</small>`;
+}
+function go(id){if(location.hash==='#'+id)show();else location.hash=id}
+select.onchange=()=>go(select.value);document.onclick=e=>{const id=e.target.closest('button')?.dataset.id;if(id)go(id)};
+window.onhashchange=show;show();
+</script></html>

@@ -1,0 +1,57 @@
+# 사진 한 장을 직접 찍는 카메라
+
+[낮은 눈금 시연](../poc/index.html?v=14.2&scene=arc) · [기준 장비와 사진 38건 분석](exposure-reference.md)
+
+[코칭 시연](../poc/index.html?scene=coach) · [ISO](../poc/index.html?scene=iso) · [밝기](../poc/index.html?scene=exposure) · [조리개](../poc/index.html?scene=depth) · [셔터](../poc/index.html?scene=shutter)
+
+## 확정한 카메라 화면 · V14.2
+
+눈금 지름은 첫 단일 눈금의 90%로 줄였다. 390px 기준 반지름은 540px에서 486px로 바뀌었고 축을 위쪽으로 같은 거리만큼 옮겨 꼭대기와 너비를 유지한다. 기존 조작과 촬영 흐름을 유지한다.
+
+코칭 제목의 상태는 조리개만 고정하면 A(조리개 우선), 셔터만 고정하면 S(셔터 우선), 둘을 모두 고정하면 M이다. M에서 감도가 자동이면 ‘M · 자동 ISO’, 감도까지 고정하면 ‘M · 수동’으로 구분한다. 둘 다 자동이거나 코칭을 끈 경우 제목에 상태를 추가하지 않는다. 별도 선택 메뉴는 없다.
+
+## 한 화면에서 자동과 수동 오가기
+
+- 사진 한 모드만 유지한다. 위쪽에 감도와 밝기 기준을 모으고 아래쪽에 조리개와 셔터를 둔다. 시작은 네 항목 모두 AUTO다. 상단은 선택한 버튼 너비의 세로 바가 코칭 창 자리에 내려오며 세로 화면의 ⅓ 지점까지 닿는다. 설명은 하단으로 옮긴다. 하단은 선택한 항목의 눈금만 가로 끝까지 펼친다. 가운데 기준선은 조리개에서 민트색, 셔터에서 보라색이다. 화면 너비 390px 기준 높이 110px, 한 칸 24px이다. 눈금을 좌우로 끌면 표시선에 가장 가까운 값으로 맞춘다. 보이는 숫자를 탭하면 해당 값으로 이동한다. 다시 누르면 닫히고 서로 전환해도 직접 고른 값은 남는다. 코칭과 조절 바의 배경 불투명도만 각각 기존보다 30% 낮췄다. 눈금을 움직이거나 값 고정을 누르면 그 항목만 M으로 고정한다. 자동은 한 항목만, 전체 자동은 구도와 초점을 유지하며 네 항목을 초기화한다.
+- ISO·조리개·셔터가 모두 고정되면 수동 노출이다. 밝기는 자동 측광의 목표 보정량이다. 전부 고정한 상태에서 밝기를 움직이면 목표만 변한다. 코치는 자동으로 풀 수 있는 항목을 안내한다.
+- 카페 사진에서 라테나 케이크를 탭한다. 화살표 방향으로 밀어 원에 맞추고 두 손가락으로 확대·축소한다. 안내의 오른쪽 화살표는 구도 → ISO → 밝기 → 조리개 → 셔터를 순환한다. 항목을 직접 열어도 된다. 하단 코칭을 누르면 안내와 격자가 함께 사라진다.
+- 짧은 시연은 조리개부터 시작하고, 전체 시연은 구도부터 시작한다. 시연은 카페에서만 제공한다. ISO 400 → +0.3 EV → ƒ1.8 → ƒ5.6까지 변경하고 ISO와 조리개를 자동으로 되돌린 뒤 1/30초와 1/250초를 비교한다. 시연 중 촬영과 편집을 막고 중지·종료 시 이전 값을 복원한다. 실습에는 자동 촬영이나 점수, 필수 단계가 없다.
+- 탭으로 초점을 옮기고 해 모양을 위아래로 끌면 밝기가 바뀐다. 원본을 누르는 동안 같은 구도의 효과 적용 전 사진을 본다. 발행 대기나 홈에서 자신의 예시 사진을 크게 열면 네 값과 A(자동)·M(수동)이 남는다.
+
+## iPhone 구현 가능성
+
+2026-12-17 기준 Apple 개발자 문서 검토 결과다. 웹 시연과 별도로 Swift와 AVFoundation 기반 캡처 모듈을 권장한다. 실제 iPhone 검증은 남아 있다.
+
+| 동작 | 구현 판단 | 지원 조건과 제한 |
+| --- | --- | --- |
+| 두 손가락 줌 | 가능 | 핀치 시작 시 배율에 손가락 사이 거리의 변화율을 곱한다. 현재 세션의 [허용 줌 범위](https://developer.apple.com/documentation/avfoundation/avcapturedevice/minavailablevideozoomfactor)로 제한하고 `videoZoomFactor`에 적용한다. 깊이 출력을 켜면 사용 가능한 범위가 달라질 수 있다. |
+| 탭 초점 | 지원 렌즈에서 가능 | [프리뷰 좌표 변환](https://developer.apple.com/documentation/avfoundation/avcapturevideopreviewlayer/capturedevicepointconverted%28fromlayerpoint%3A%29) 후 초점 지점 지원 여부와 초점 모드를 확인한다. 전면 반전과 회전을 검증한다. 탭이 직접 설정한 ISO와 밝기를 바꾸지 않게 측광과 분리한다. |
+| ISO·셔터·조리개 | 기기와 OS별 조합 검사 필요 | [Apple 우선 설정 API](https://developer.apple.com/documentation/avfoundation/avcapturedevice/setexposuremodecustom%28lensaperture%3Aduration%3Aiso%3Acompletionhandler%3A%29?language=objc)는 일부만 고정하고 나머지를 자동으로 유지할 수 있다. OS 가용성, 활성 포맷의 각 범위와 `supportsExposureModeCustomWithLensAperture:duration:ISO:`를 먼저 검사한다. |
+| 밝기 | 자동 노출 목표 보정 | [노출 보정 동작](https://developer.apple.com/documentation/avfoundation/avcapturedevice/exposuretargetbias?language=objc)을 참고한다. 모두 고정 시 측광 차이만 알려준다. |
+| 가상 조리개 | 광학 조절 미지원 기기의 대안 | [깊이 출력](https://developer.apple.com/documentation/avfoundation/avcapturephotooutput/isdepthdatadeliverysupported) 또는 신뢰 가능한 분할을 사용해 심도 효과로 표시한다. 이 효과를 렌즈의 물리 노출 계산에는 넣지 않는다. 분리 실패 시 원본을 유지한다. |
+
+### 호환성 처리 순서
+
+1. 자동은 연속 자동 노출로 시작한다. ISO·셔터·조리개 중 고정한 값과 자동 상수를 조합해 지원 여부를 조회한다. 조리개는 실제 허용 범위가 있는 렌즈만 광학 조절로 제공한다.
+2. 지원하지 않으면 [기존 수동 ISO·노출 시간 제어](https://developer.apple.com/documentation/avfoundation/capture-device-exposure)를 확인한다. 한 값만 고정하려면 측광 오차에 따라 앱이 나머지 값을 계산해 함께 설정하고 한계에서 멈춘다. 지원할 수 없는 조합은 사용자에게 알린다.
+3. 직렬 캡처 큐에서 설정을 적용한다. 렌즈 전환 시 범위를 다시 조회하고 미리보기 수치와 저장 메타데이터를 비교한다. 코칭 문구 생성은 기기 내부에서 처리 가능하다.
+
+### 가장 먼저 실기기에서 확인할 위험
+
+**같은 렌즈와 포맷에서 수동 노출·줌·깊이 출력을 동시에 사용할 수 있는지**가 핵심이다. 각 기능이 단독 지원되더라도 동시 사용 가능 여부는 별도 확인한다. 우선 후면 메인 카메라에서 수동 노출과 핀치를 검증하고, 깊이 출력을 붙여 줌 범위와 지원 조합을 다시 조회한다. 충돌 시 ISO와 노출을 유지하고 심도는 피사체 분리로 대체하거나 비활성화한다.
+
+- 실시간 심도는 비디오 프레임과 깊이 프레임을 동기화하고, 저장 시 고해상도 사진의 깊이 정보를 다시 사용한다. 탭 지점이 머리카락이나 유리컵 경계일 때 번짐과 초점 이동을 검수한다.
+- 단일·다중 카메라, 전후면, 밝은 창가·어두운 실내에서 초기값과 최솟값·최댓값, 줌 변경 전후, 조절 직후 셔터를 확인한다. 실제 ISO와 노출 시간, 미리보기 지연, 발열을 기록한다.
+- 코칭 문구와 수치 조절은 기기 내부 로직으로 충분하다. 별도 LLM이나 서버 전송이 필요하지 않다. 사진 문구와 태그 생성은 [촬영 후 별도 처리](on-device-ai.md)한다.
+
+## 웹 데모가 재현하는 범위
+
+[기준 장비와 계산 근거](exposure-reference.md)에 따라 Z 7과 35mm 렌즈를 기준으로 측광과 가상 심도를 시연한다. 조리개는 ƒ1.8~16, 시간은 1/4~1/8000초, 감도는 ISO 64~25,600이다. 카페의 라테와 케이크는 미리 정한 두 지점으로 구도를 안내한다. 자동 조절과 코칭에는 규칙을 사용한다. 셔터가 느려지면 손떨림을 가정한 방향 흐림을 더한다.
+
+예시 게시물은 작은 구도·설정 정보를 저장해 다시 그린다. 기기 연결 시 사진은 로컬 저장 전용이며 센서 파라미터를 직접 변경하지 않는다. 별도 실습 링크는 새로고침하면 초기화된다.
+
+## 시연 이미지 제작 기록
+
+내장 imagegen으로 생성한 [카페 배경](../poc/assets/cafe.png)에 사용한 프롬프트다.
+
+> Create ONE edge-to-edge vertical 3:4 smartphone photograph of a sunlit Seoul cafe table by a large window, no UI or lettering anywhere. Wide enough to allow digital zoom. A small ivory porcelain latte cup with exquisite white heart rosetta latte art, handle on the right, on a saucer, near foreground. The CENTER of the latte art is at 54 percent across, 58 percent down and the cup rim spans just 24 percent of frame width. A slice of strawberry cream sponge cake with two bright red fresh strawberry halves on a separate plate behind to the left of the latte, center at 33 percent across and 44 percent down. Higher viewpoint looking slightly down so latte surface is clear. Left edge a small clear flower vase with tiny white blossoms, soft green leaves and dark window frames behind. The sun slants across the warm wood table, dappled shadows, tactile, delicate lived-in details, rich natural colors, airy highlights, cozy yet cool, modern Seoul food photography. Leave generous negative space around the cup, especially extra wood table at bottom and sides. No people, no hands, no borders, no graphics. Authentic candid optical depth of field, sharply detailed pastry and coffee, soft bokeh background.
