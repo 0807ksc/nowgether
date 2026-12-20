@@ -30,3 +30,45 @@ final class ExposureCapabilitiesTests: XCTestCase {
         XCTAssertNil(limits.biasEV)
     }
 }
+
+final class ExposureSettingsTests: XCTestCase {
+    let limits = ExposureCapabilities(customExposure: true, minISO: 50, maxISO: 800,
+                                      minSeconds: 0.001, maxSeconds: 0.25,
+                                      minBias: -2, maxBias: 2, depthDelivery: false)
+
+    func target(_ value: ExposureSettings, offset: Double = 0) -> ExposureSettings.Target? {
+        value.target(in: limits, currentISO: 100, duration: 0.01, meterOffset: offset, activeBias: 0)
+    }
+
+    func testIndependentLocksAndReset() {
+        var value = ExposureSettings()
+        XCTAssertEqual(target(value), .automatic(bias: 0))
+        value[.iso] = 200
+        XCTAssertEqual(target(value), .manual(iso: 200, seconds: 0.005))
+        value[.shutter] = 0.01
+        XCTAssertEqual(value.mode, "M")
+        XCTAssertEqual(target(value, offset: 4), .manual(iso: 200, seconds: 0.01))
+        value[.iso] = nil
+        XCTAssertEqual(value.mode, "S")
+        XCTAssertEqual(target(value, offset: -1), .manual(iso: 200, seconds: 0.01))
+        value[.bias] = 1
+        XCTAssertEqual(target(value), .manual(iso: 200, seconds: 0.01))
+        value[.shutter] = nil
+        XCTAssertEqual(target(value), .automatic(bias: 1))
+        value = ExposureSettings()
+        XCTAssertEqual(value.mode, "AUTO")
+        XCTAssertEqual(target(value), .automatic(bias: 0))
+    }
+
+    func testBoundaryAndUnsupportedValues() {
+        XCTAssertEqual(target(.init(iso: 800), offset: 5), .manual(iso: 800, seconds: 0.001))
+        XCTAssertEqual(target(.init(seconds: 0.001)), .manual(iso: 800, seconds: 0.001))
+        XCTAssertNil(target(.init(iso: 900)))
+        XCTAssertNil(target(.init(seconds: .nan)))
+        XCTAssertNil(target(.init(bias: 3)))
+        XCTAssertNil(target(.init(seconds: 0.01), offset: .nan))
+        XCTAssertEqual(ExposureControl.shutter.values(in: limits).last, 0.001)
+        XCTAssertEqual(ExposureControl.iso.values(in: limits).first, 50)
+        XCTAssertEqual(ExposureControl.bias.values(in: limits).last, 2)
+    }
+}

@@ -1,0 +1,95 @@
+import Foundation
+
+enum ExposureControl: CaseIterable {
+    case iso, bias, shutter
+
+    var title: String {
+        switch self {
+        case .iso: return "ISO"
+        case .bias: return "밝기"
+        case .shutter: return "셔터"
+        }
+    }
+
+    func values(in limits: ExposureCapabilities) -> [Double] {
+        switch self {
+        case .iso:
+            guard let range = limits.iso, limits.shutterSeconds != nil else { return [] }
+            return [25,32,40,50,64,80,100,125,160,200,250,320,400,500,640,800,1000,
+                    1250,1600,2000,2500,3200,4000,5000,6400,8000,10000,12800,16000,20000,25600]
+                .filter(range.contains)
+        case .bias:
+            guard let range = limits.biasEV else { return [] }
+            return (-30...30).map { Double($0) / 10 }.filter(range.contains)
+        case .shutter:
+            guard let range = limits.shutterSeconds, limits.iso != nil else { return [] }
+            let speeds: [Double] = [4,5,6,8,10,13,15,20,25,30,40,50,60,80,100,125,160,
+                                    200,250,320,400,500,640,800,1000,1250,1600,2000,2500,
+                                    3200,4000,5000,6400,8000]
+            return speeds.map { 1 / $0 }.filter(range.contains)
+        }
+    }
+
+    func label(_ value: Double) -> String {
+        switch self {
+        case .iso: return String(format: "%.0f", value)
+        case .bias: return String(format: "%+.1f", value)
+        case .shutter: return String(format: "1/%.0f", 1 / value)
+        }
+    }
+}
+
+struct ExposureSettings: Equatable {
+    var iso: Double?
+    var seconds: Double?
+    var bias: Double?
+
+    subscript(control: ExposureControl) -> Double? {
+        get {
+            switch control {
+            case .iso: return iso
+            case .shutter: return seconds
+            case .bias: return bias
+            }
+        }
+        set {
+            switch control {
+            case .iso: iso = newValue
+            case .shutter: seconds = newValue
+            case .bias: bias = newValue
+            }
+        }
+    }
+
+    var mode: String {
+        if seconds != nil { return iso == nil ? "S" : "M" }
+        return iso == nil ? "AUTO" : "ISO 고정"
+    }
+
+    enum Target: Equatable {
+        case automatic(bias: Double)
+        case manual(iso: Double, seconds: Double)
+    }
+
+    // The meter offset is relative to the active bias. Compensate the free
+    // parameter only, keeping the user's fixed value and the device limits.
+    func target(in limits: ExposureCapabilities, currentISO: Double, duration: Double,
+                meterOffset: Double, activeBias: Double) -> Target? {
+        if let bias, limits.biasEV?.contains(bias) != true { return nil }
+        if iso == nil && seconds == nil { return .automatic(bias: bias ?? 0) }
+        guard let isoRange = limits.iso, let timeRange = limits.shutterSeconds else { return nil }
+        if let iso, !isoRange.contains(iso) { return nil }
+        if let seconds, !timeRange.contains(seconds) { return nil }
+        if let iso, let seconds { return .manual(iso: iso, seconds: seconds) }
+        let adjustment = (bias ?? 0) - activeBias - meterOffset
+        let product = currentISO * duration * exp2(adjustment)
+        guard product.isFinite, product > 0 else { return nil }
+        if let iso {
+            let time = min(timeRange.upperBound, max(timeRange.lowerBound, product / iso))
+            return .manual(iso: iso, seconds: time)
+        }
+        guard let seconds else { return nil }
+        let sensitivity = min(isoRange.upperBound, max(isoRange.lowerBound, product / seconds))
+        return .manual(iso: sensitivity, seconds: seconds)
+    }
+}
