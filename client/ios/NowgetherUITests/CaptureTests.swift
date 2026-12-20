@@ -32,6 +32,47 @@ final class CaptureTests: XCTestCase {
     }
 
     #if targetEnvironment(simulator)
+    func testPinchZoomClampsAndResets() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        app.buttons["카메라 열기"].tap()
+        let preview = app.otherElements["focus-preview"]
+        let zoom = app.buttons["camera.zoom"]
+
+        func waitForZoom(_ value: String) {
+            let expectation = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", value), object: zoom)
+            XCTAssertEqual(XCTWaiter.wait(for: [expectation], timeout: 5), .completed)
+        }
+
+        XCTAssertTrue(preview.waitForExistence(timeout: 5))
+        waitForZoom("1×")
+        preview.pinch(withScale: 0.5, velocity: -2)
+        waitForZoom("1×")
+
+        preview.pinch(withScale: 2, velocity: 2)
+        XCTAssertTrue(zoom.isEnabled)
+        let zoomBeforeFocus = zoom.value as? String
+        XCTAssertNotEqual(zoomBeforeFocus, "1×")
+        let marker = app.descendants(matching: .any)["focus-marker"]
+        XCTAssertFalse(marker.exists)
+        preview.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.4)).tap()
+        XCTAssertTrue(marker.waitForExistence(timeout: 1))
+        XCTAssertEqual(zoom.value as? String, zoomBeforeFocus)
+
+        preview.pinch(withScale: 3, velocity: 2)
+        preview.pinch(withScale: 3, velocity: 2)
+        waitForZoom("5×")
+
+        preview.pinch(withScale: 0.5, velocity: -2)
+        XCTAssertNotEqual(zoom.value as? String, "5×")
+        XCTAssertTrue(zoom.isEnabled)
+        zoom.tap()
+        waitForZoom("1×")
+        XCTAssertFalse(zoom.isEnabled)
+    }
+
     func testFailedSaveAllowsRetry() throws {
         continueAfterFailure = false
         let app = XCUIApplication()

@@ -24,7 +24,7 @@
 
 | 동작 | 구현 판단 | 지원 조건과 제한 |
 | --- | --- | --- |
-| 두 손가락 줌 | 가능 | 핀치 시작 시 배율에 손가락 사이 거리의 변화율을 곱한다. 현재 세션의 [허용 줌 범위](https://developer.apple.com/documentation/avfoundation/avcapturedevice/minavailablevideozoomfactor)로 제한하고 `videoZoomFactor`에 적용한다. 깊이 출력을 켜면 사용 가능한 범위가 달라질 수 있다. |
+| 두 손가락 줌 | 가능 | 핀치 시작 시 배율에 손가락 사이 거리의 변화율을 곱한다. 현재 세션의 [허용 줌 범위](https://developer.apple.com/documentation/avfoundation/avcapturedevice/minavailablevideozoomfactor)로 제한하고 `videoZoomFactor`에 적용한다. iOS 촬영 화면은 1배로 열리고 현재 적용 배율을 표시한다. 배율을 누르면 1배로 돌아간다. 시뮬레이터 샘플 미리보기는 1–5배 범위로 조작을 확인한다. 깊이 출력을 켜면 사용 가능한 범위가 달라질 수 있다. |
 | 탭 초점 | 지원 렌즈에서 가능 | [프리뷰 좌표 변환](https://developer.apple.com/documentation/avfoundation/avcapturevideopreviewlayer/capturedevicepointconverted%28fromlayerpoint%3A%29) 후 초점 지점 지원 여부와 초점 모드를 확인한다. 전면 반전과 회전을 검증한다. 탭이 직접 설정한 ISO와 밝기를 바꾸지 않게 측광과 분리한다. |
 | ISO·셔터·조리개 | 기기와 OS별 조합 검사 필요 | [Apple 우선 설정 API](https://developer.apple.com/documentation/avfoundation/avcapturedevice/setexposuremodecustom%28lensaperture%3Aduration%3Aiso%3Acompletionhandler%3A%29?language=objc)는 일부만 고정하고 나머지를 자동으로 유지할 수 있다. OS 가용성, 활성 포맷의 각 범위와 `supportsExposureModeCustomWithLensAperture:duration:ISO:`를 먼저 검사한다. |
 | 밝기 | 자동 노출 목표 보정 | [노출 보정 동작](https://developer.apple.com/documentation/avfoundation/avcapturedevice/exposuretargetbias?language=objc)을 참고한다. 모두 고정 시 측광 차이만 알려준다. |
