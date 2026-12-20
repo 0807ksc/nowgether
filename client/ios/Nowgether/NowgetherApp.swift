@@ -106,8 +106,12 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
 
     @Published var damaged = 0
     @Published var error: String?
+    @Published private(set) var zoomFactor: CGFloat = 1
     private var active = false
     private var attempt = 0
+    // These two values are accessed on the session queue.
+    private var appliedZoom: CGFloat = 1
+    private var pinchStartZoom: CGFloat?
 
     weak var previewLayer: AVCaptureVideoPreviewLayer?
     @Published private(set) var focusPoint: CGPoint?
@@ -194,6 +198,7 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
         #else
         state = .ready
         #endif
+        if state == .ready { resetZoom() }
         #else
         switch AVCaptureDevice.authorizationStatus(for: .video) {
         case .notDetermined:
@@ -227,9 +232,15 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
                     ExposureCapabilities(device: $0.device, output: self.output)
                 }
                 let result: State = session.isInterrupted ? .interrupted : (session.isRunning ? .ready : .failed)
+                if result == .ready {
+                    pinchStartZoom = nil
+                    applyZoom(1)
+                }
+                let zoom = appliedZoom
                 DispatchQueue.main.async {
-                    guard self.active && self.attempt == ticket else { return }
+                    guard self.active, self.attempt == ticket else { return }
                     self.activeExposure = capabilities
+                    self.zoomFactor = zoom
                     self.state = result
                 }
             }
@@ -272,6 +283,57 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
         active = false
         state = .idle
         queue.async { self.session.stopRunning() }
+    }
+
+    func updatePinch(_ scale: CGFloat?) {
+        guard state == .ready, scale == nil || !busy else { return }
+        let ticket = attempt
+        queue.async { [self] in
+            guard let scale else {
+                pinchStartZoom = nil
+                return
+            }
+            guard scale.isFinite, scale > 0 else { return }
+            let start = pinchStartZoom ?? appliedZoom
+            pinchStartZoom = start
+            applyZoom(start * scale)
+            publishZoom(ticket)
+        }
+    }
+
+    func resetZoom() {
+        guard state == .ready else { return }
+        let ticket = attempt
+        queue.async { [self] in
+            pinchStartZoom = nil
+            applyZoom(1)
+            publishZoom(ticket)
+        }
+    }
+
+    private func applyZoom(_ requested: CGFloat) {
+        #if targetEnvironment(simulator)
+        appliedZoom = min(max(requested, 1), 5)
+        #else
+        guard let lens = (session.inputs.first as? AVCaptureDeviceInput)?.device else { return }
+        do {
+            try lens.lockForConfiguration()
+            defer { lens.unlockForConfiguration() }
+            let target = min(max(requested, lens.minAvailableVideoZoomFactor), lens.maxAvailableVideoZoomFactor)
+            if lens.videoZoomFactor != target { lens.videoZoomFactor = target }
+            appliedZoom = lens.videoZoomFactor
+        } catch {
+            appliedZoom = lens.videoZoomFactor
+        }
+        #endif
+    }
+
+    private func publishZoom(_ ticket: Int) {
+        let zoom = appliedZoom
+        DispatchQueue.main.async {
+            guard self.state == .ready, self.attempt == ticket, self.zoomFactor != zoom else { return }
+            self.zoomFactor = zoom
+        }
     }
 
     func refresh() {
@@ -395,8 +457,10 @@ struct Preview: UIViewRepresentable {
 
 struct FocusPreview: View {
     @ObservedObject var camera: Camera
+    @GestureState private var pinchScale: CGFloat?
 
     var body: some View {
+        let zoomLabel = "\(Double(camera.zoomFactor).formatted(.number.precision(.fractionLength(0...1))))×"
         GeometryReader { geometry in
             ZStack {
                 #if targetEnvironment(simulator)
@@ -404,6 +468,7 @@ struct FocusPreview: View {
                     .resizable()
                     .scaledToFill()
                     .frame(width: geometry.size.width, height: geometry.size.height)
+                    .scaleEffect(camera.zoomFactor)
                     .clipped()
                 Text("시뮬레이터 · 샘플 촬영").offset(y: 90)
                 #else
@@ -430,8 +495,26 @@ struct FocusPreview: View {
             .simultaneousGesture(SpatialTapGesture().onEnded { tap in
                 camera.focus(at: tap.location, in: geometry.size)
             })
+            .simultaneousGesture(
+                MagnificationGesture().updating($pinchScale) { scale, value, _ in value = scale }
+            )
+            .onChange(of: pinchScale) { camera.updatePinch($0) }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("focus-preview")
+            .overlay(alignment: .bottom) {
+                Button(action: camera.resetZoom) {
+                    Text(zoomLabel)
+                        .font(.subheadline.monospacedDigit())
+                        .frame(minWidth: 44, minHeight: 44)
+                        .background(.ultraThinMaterial, in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("줌 초기화")
+                .accessibilityValue(zoomLabel)
+                .accessibilityIdentifier("camera.zoom")
+                .disabled(camera.zoomFactor == 1 || camera.busy)
+                .padding(.bottom, 12)
+            }
         }
     }
 }
