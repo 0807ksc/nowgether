@@ -29,7 +29,7 @@ if (scene === 'beta') {
   beta.innerHTML = `
     <div class="brand">nowgether <span>iPhone 비공개 베타 · 목표 화면</span></div>
     <div class="intro">
-      <div><small>2027. 02. 08　/　TestFlight</small>
+      <div><small>${releaseSchedule.beta.replaceAll("-", ". ")}　/　TestFlight</small>
         <h1>같은 한 잔,<br>다르게 찍어보기</h1>
         <p>커피를 한 장 찍고, 코칭을 보며 밝기를 바꿔 보세요.<br>최근 두 장을 나란히 비교할 수 있어요.</p>
         <button id="shoot">카메라 열기　↗</button>
@@ -39,20 +39,9 @@ if (scene === 'beta') {
     </div>
     <h2 id="albumTitle"></h2><div id="album"></div>
     <h2>1차 오픈 준비 <span id="count"></span></h2>
-    <p>12월 19일 기준 Swift 앱은 시작 화면까지 구현됐어요. 아래는 이 브라우저에서 직접 관리하는 검수 기록입니다.</p>
+    <p>아래는 이 브라우저에서 직접 관리하는 검수 기록입니다.</p>
     <div id="tasks"></div><p id="feedback" role="status"></p>`;
-  const tasks = [
-    ['12.21–27','iOS','두 기기 확보 및 서명한 앱 실행'],
-    ['12.28–01.03','iOS','비행기 모드에서 10장 촬영 후 재실행해 열기'],
-    ['01.04–10','iOS','초점·줌과 기기별 지원값 대조'],
-    ['01.11–17','iOS','노출 고정·자동 복귀 및 실제 적용값 확인'],
-    ['01.18–24','iOS','코칭 전후 비교 및 삭제 후 재실행'],
-    ['01.25–31','iOS','100회 중 99회 이상 저장, 유실 0건, p95 2초 이내'],
-    ['01.25–31','운영','5명 중 4명이 도움 없이 2분 안에 비교 완료'],
-    ['02.01–07','서버','서버 중단 시 촬영 가능, 사진·위치·경로 전송 0건'],
-    ['02.01–07','운영','권한 복구·결함 재검수, 심사 승인 및 초대 준비'],
-    ['02.08','운영','TestFlight 첫 초대 및 설치 확인']
-  ];
+  const tasks = releaseSchedule.checks;
   const status = beta.querySelector('#feedback');
   const count = beta.querySelector('#count');
   function updateCount() {

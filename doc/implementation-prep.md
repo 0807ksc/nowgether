@@ -1,12 +1,20 @@
 # 나우게더 개발 착수안
 
+[일정 관리](https://0807ksc.github.io/nowgether/schedule.html) · 날짜는 [일정 데이터](../poc/schedule-data.js)에서만 관리한다.
+
+[S0 상세 설계](sprint-s0.md) · 주 기기 iPhone 12 Pro Max / 비교 iPhone 12 / 보조 iPhone 12 Pro
+
+[담당별 스프린트와 공개 일정](release-plan.md) · [1차 베타 PoC](../poc/index.html?scene=beta)
+
 [기획](project-context.md) · [화면별 검수 기준](storyboard.md) · [기술 가이드](architecture.md) · [DB 초안](database-design.md)
 
 ## 지금 할 일
 
 [전체 마일스톤](roadmap.md) · [M0 준비와 M1 주차별 작업표](phase-1.md)
 
-12월 21일 준비 시작을 가정한다. 먼저 주 기기와 비교 기기, 개발 서명을 확보한다. 첫 시연은 12월 31일 iPhone에서 오프라인으로 촬영한 사진 10장을 재실행 후 다시 여는 것이다. 현재 확인한 범위는 웹 POC와 개발 도구 버전까지다.
+S0에서 주 기기 서명과 실행을 확인했다. S1 시뮬레이터에서 샘플 10장 저장, 재실행, 삭제 후 9장 확인을 완료했다. 실제 사진 10장 대조와 Android 빌드는 남아 있다. 1차 오픈 기능 구현률이 90% 이상이거나 사용자가 직접 요청한 경우에만 실기기를 검수한다. 그전에는 시뮬레이터에서 변경 사항을 검증한다. 유료 Apple 개발 팀 등록은 개발 완료 후 S6에 진행하고 TestFlight 제출 권한을 확인한다. S0는 개인 개발 서명으로 진행한다.
+
+[Swift 앱](../client/ios/Nowgether/NowgetherApp.swift) · [서버 실행 안내](../server/README.md)
 
 ## 현재 상태
 
@@ -28,8 +36,7 @@
 [조작형 화면 설계서](../poc/storyboard.html)와 [화면별 연동 계약](storyboard.md)은 같은 32개 장면을 기준으로 한다. [카메라 지원 범위](camera.md)에 기기별 검증이 필요한 기능을 분리했다. 실제 기기로 찍은 파일은 로컬 확인 전용이다.
 
 - 웹 목업은 브라우저 저장소의 샘플 데이터로 동작한다. 화면 설계서의 장면별 실습은 저장하지 않는다.
-- [Spring Boot 서버](../server/README.md)는 상태 확인 API와 실행 중인 구현에서 생성한 Swagger 문서를 제공한다.
-- [FastAPI 파일럿](../api/README.md), [OpenAPI 계약](../api/openapi.json), [PostgreSQL 초기 DDL](../api/schema.sql)을 제공한다. SQLite와 PostgreSQL 16에서 동일한 회귀 시나리오를 검증했다.
+- [Spring Boot 서버](../server/README.md)는 상태 확인 API와 자동 생성 Swagger 문서를 제공한다. 기존 [FastAPI 파일럿](../api/README.md), [OpenAPI 계약](../api/openapi.json), [PostgreSQL 초기 DDL](../api/schema.sql)을 제공한다. SQLite와 PostgreSQL 16에서 동일한 회귀 시나리오를 검증했다.
 - 실기기 촬영을 먼저 검증하고 테스트 계정의 업로드와 피드 연동은 M3에서 시작한다. 공개 전 자동 심사, 운영 인증, 대량 피드 집계, 푸시 전송은 별도 구현이 필요하다.
 
 ## 구현 순서와 완료 기준
