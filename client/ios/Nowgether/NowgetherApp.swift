@@ -92,6 +92,7 @@ enum Library {
 }
 
 final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
+    let coaching = CoachingMeter()
     let session = AVCaptureSession()
     private let output = AVCapturePhotoOutput()
     private let queue = DispatchQueue(label: "nowgether.camera")
@@ -227,6 +228,7 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
                         return fail(ticket)
                     }
                     session.addOutput(output)
+                    coaching.install(on: session)
                     session.commitConfiguration()
                 }
                 if !session.isRunning { session.startRunning() }
@@ -634,6 +636,7 @@ struct CameraScreen: View {
                 case .interrupted: Text("카메라 사용이 잠시 중단됐어요.")
                 case .ready:
                     FocusPreview(camera: camera)
+                        .overlay(alignment: .top) { CoachingOverlay(camera: camera, exposure: exposure) }
                 case .denied, .restricted:
                     VStack(spacing: 24) {
                         if camera.state == .denied {

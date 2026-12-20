@@ -154,6 +154,29 @@ final class CaptureTests: XCTestCase {
         }
     }
 
+    func testCoachingShowsOneHintAndCanBeDisabled() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launch()
+        app.buttons["카메라 열기"].tap()
+        let toggle = app.buttons["coach-toggle"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        if toggle.value as? String == "꺼짐" { toggle.tap() }
+        let preview = app.otherElements["focus-preview"]
+        let hints = app.staticTexts.matching(identifier: "coach-hint")
+        preview.tap()
+        XCTAssertTrue(hints.firstMatch.waitForExistence(timeout: 2))
+        XCTAssertEqual(hints.count, 1)
+        toggle.tap()
+        preview.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["focus-marker"].waitForExistence(timeout: 1))
+        XCTAssertEqual(hints.count, 0)
+        XCTAssertTrue(app.buttons["촬영"].isEnabled)
+        toggle.tap()
+        preview.coordinate(withNormalizedOffset: CGVector(dx: 0.33, dy: 0.33)).tap()
+        XCTAssertEqual(hints.count, 0)
+    }
+
     func testTapFocusAndAutomaticReturn() {
         continueAfterFailure = false
         let app = XCUIApplication()

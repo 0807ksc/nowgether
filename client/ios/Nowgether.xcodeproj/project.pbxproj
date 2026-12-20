@@ -7,12 +7,14 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		E039A00CE04C101FFEB12942 /* AstraCoach in Frameworks */ = {isa = PBXBuildFile; productRef = D039A00CE04C101FFEB12942 /* AstraCoach */; };
 		836C5167B2B336792388099E /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 49E6307FBA958628F3181328 /* Foundation.framework */; };
 		BDC6591BFBBFA3F9B25A4E02 /* CaptureTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F318188CBF72E7CA77DB235D /* CaptureTests.swift */; };
 		B0C012DB420409DAAF000002 /* ExposureCapabilitiesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0C012DB420409DAAF000002 /* ExposureCapabilitiesTests.swift */; };
 		B0C012DB420409DAAF000003 /* ExposureCapabilities.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0C012DB420409DAAF000001 /* ExposureCapabilities.swift */; };
 		D0C012DB420409DAAF000003 /* ExposureSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0C012DB420409DAAF000001 /* ExposureSettings.swift */; };
 		F007B210245BCAA0A611A2C0 /* NowgetherApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31310C00638897DAC538F6A1 /* NowgetherApp.swift */; };
+		B039A00CE04C101FFEB12942 /* Coaching.swift in Sources */ = {isa = PBXBuildFile; fileRef = A039A00CE04C101FFEB12942 /* Coaching.swift */; };
 		B0C012DB420409DAAF000001 /* ExposureCapabilities.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0C012DB420409DAAF000001 /* ExposureCapabilities.swift */; };
 		D0C012DB420409DAAF000001 /* ExposureSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0C012DB420409DAAF000001 /* ExposureSettings.swift */; };
 		F49CB5B24EF0ADC166E2022B /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 354BF469CA533966C840258C /* Foundation.framework */; };
@@ -32,6 +34,7 @@
 		1DCFBD53CE69C6CC835E606F /* NowgetherUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = NowgetherUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		30A9B7B374F86A32A7CB99F1 /* Nowgether.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Nowgether.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		31310C00638897DAC538F6A1 /* NowgetherApp.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = NowgetherApp.swift; sourceTree = "<group>"; };
+		A039A00CE04C101FFEB12942 /* Coaching.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Coaching.swift; sourceTree = "<group>"; };
 		A0C012DB420409DAAF000001 /* ExposureCapabilities.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ExposureCapabilities.swift; sourceTree = "<group>"; };
 		C0C012DB420409DAAF000001 /* ExposureSettings.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ExposureSettings.swift; sourceTree = "<group>"; };
 		354BF469CA533966C840258C /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = System/Library/Frameworks/Foundation.framework; sourceTree = SDKROOT; };
@@ -53,6 +56,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				E039A00CE04C101FFEB12942 /* AstraCoach in Frameworks */,
 				F49CB5B24EF0ADC166E2022B /* Foundation.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -64,6 +68,7 @@
 			isa = PBXGroup;
 			children = (
 				31310C00638897DAC538F6A1 /* NowgetherApp.swift */,
+				A039A00CE04C101FFEB12942 /* Coaching.swift */,
 				A0C012DB420409DAAF000001 /* ExposureCapabilities.swift */,
 				C0C012DB420409DAAF000001 /* ExposureSettings.swift */,
 			);
@@ -133,6 +138,7 @@
 			dependencies = (
 			);
 			name = Nowgether;
+			packageProductDependencies = (D039A00CE04C101FFEB12942 /* AstraCoach */,);
 			productName = Nowgether;
 			productReference = 30A9B7B374F86A32A7CB99F1 /* Nowgether.app */;
 			productType = "com.apple.product-type.application";
@@ -157,6 +163,14 @@
 		};
 /* End PBXNativeTarget section */
 
+/* Begin XCLocalSwiftPackageReference section */
+		C039A00CE04C101FFEB12942 = {isa = XCLocalSwiftPackageReference; relativePath = "../../coach/engine"; };
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		D039A00CE04C101FFEB12942 /* AstraCoach */ = {isa = XCSwiftPackageProductDependency; productName = AstraCoach; };
+/* End XCSwiftPackageProductDependency section */
+
 /* Begin PBXProject section */
 		5257FE5DF932DF094291D442 /* Project object */ = {
 			isa = PBXProject;
@@ -172,6 +186,7 @@
 				en,
 				Base,
 			);
+			packageReferences = (C039A00CE04C101FFEB12942,);
 			mainGroup = 7CA9F5040E66999CB00FD091;
 			minimizedProjectReferenceProxies = 0;
 			preferredProjectObjectVersion = 77;
@@ -219,6 +234,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				F007B210245BCAA0A611A2C0 /* NowgetherApp.swift in Sources */,
+				B039A00CE04C101FFEB12942 /* Coaching.swift in Sources */,
 				B0C012DB420409DAAF000001 /* ExposureCapabilities.swift in Sources */,
 				D0C012DB420409DAAF000001 /* ExposureSettings.swift in Sources */,
 			);
@@ -330,6 +346,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_NSMotionUsageDescription = "촬영 중 손떨림을 감지해 촬영 방법을 안내합니다.";
 				INFOPLIST_KEY_NSCameraUsageDescription = "사진을 촬영하고 기기에 저장하려면 카메라 접근이 필요합니다.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -352,6 +369,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_NSMotionUsageDescription = "촬영 중 손떨림을 감지해 촬영 방법을 안내합니다.";
 				INFOPLIST_KEY_NSCameraUsageDescription = "사진을 촬영하고 기기에 저장하려면 카메라 접근이 필요합니다.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
