@@ -99,6 +99,11 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
     @Published var state = State.idle
     @Published var busy = false
     @Published var shots = [Shot]()
+    private var activeExposure: ExposureCapabilities?
+    var exposureCapabilities: ExposureCapabilities? {
+        state == .ready ? activeExposure : nil
+    }
+
     @Published var damaged = 0
     @Published var error: String?
     private var active = false
@@ -146,9 +151,14 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
                     session.commitConfiguration()
                 }
                 if !session.isRunning { session.startRunning() }
+                let capabilities = (session.inputs.first as? AVCaptureDeviceInput).map {
+                    ExposureCapabilities(device: $0.device, output: self.output)
+                }
                 let result: State = session.isInterrupted ? .interrupted : (session.isRunning ? .ready : .failed)
                 DispatchQueue.main.async {
-                    if self.active && self.attempt == ticket { self.state = result }
+                    guard self.active && self.attempt == ticket else { return }
+                    self.activeExposure = capabilities
+                    self.state = result
                 }
             }
         @unknown default: state = .failed
