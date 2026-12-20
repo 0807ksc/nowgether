@@ -109,6 +109,78 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
     private var active = false
     private var attempt = 0
 
+    weak var previewLayer: AVCaptureVideoPreviewLayer?
+    @Published private(set) var focusPoint: CGPoint?
+    @Published private(set) var focusUnavailable = false
+    private var focusRequest = 0
+    private var restoreFocus: DispatchWorkItem?
+    private var focusPending = false
+
+    func focus(at point: CGPoint, in size: CGSize) {
+        guard state == .ready, !busy, size.width > 0, size.height > 0 else { return }
+        #if targetEnvironment(simulator)
+        let sensor = CGPoint(x: point.x / size.width, y: point.y / size.height)
+        #else
+        guard let layer = previewLayer, layer.bounds.contains(point) else { return }
+        let sensor = layer.captureDevicePointConverted(fromLayerPoint: point)
+        #endif
+        guard (0...1).contains(sensor.x), (0...1).contains(sensor.y) else { return }
+        focusRequest += 1
+        focusPending = true
+        let request = focusRequest
+        restoreFocus?.cancel()
+        queue.async { [self] in
+            let applied = applyFocus(sensor, restoring: false)
+            DispatchQueue.main.async { [self] in
+                guard request == focusRequest, state == .ready else { return }
+                focusPending = false
+                focusPoint = applied ? point : nil
+                focusUnavailable = !applied
+                let restore = DispatchWorkItem { [weak self] in
+                    guard let self, request == self.focusRequest else { return }
+                    self.clearFocus()
+                }
+                restoreFocus = restore
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: restore)
+            }
+        }
+    }
+
+    // Called on the capture queue. Exposure and metering are independent.
+    private func applyFocus(_ point: CGPoint, restoring: Bool) -> Bool {
+        #if targetEnvironment(simulator)
+        return !ProcessInfo.processInfo.arguments.contains("-unsupportedFocus")
+        #else
+        guard let device = (session.inputs.first as? AVCaptureDeviceInput)?.device,
+              device.isFocusPointOfInterestSupported,
+              device.isFocusModeSupported(.continuousAutoFocus) else { return false }
+        do {
+            try device.lockForConfiguration()
+            defer { device.unlockForConfiguration() }
+            device.focusPointOfInterest = point
+            device.focusMode = !restoring && device.isFocusModeSupported(.autoFocus) ? .autoFocus : .continuousAutoFocus
+            return true
+        } catch {
+            return false
+        }
+        #endif
+    }
+
+    private func clearFocus() {
+        let needsReset = focusPoint != nil || focusPending
+        focusPending = false
+        focusRequest += 1
+        restoreFocus?.cancel()
+        restoreFocus = nil
+        focusPoint = nil
+        focusUnavailable = false
+        if needsReset {
+            queue.async { [self] in
+                _ = applyFocus(CGPoint(x: 0.5, y: 0.5), restoring: true)
+            }
+        }
+    }
+
     func resume() {
         active = true
         attempt += 1
@@ -175,10 +247,12 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
     func interruptionBegan() {
         guard active, state == .ready || state == .starting else { return }
         attempt += 1
+        clearFocus()
         state = .interrupted
     }
 
     func sessionFailed() {
+        clearFocus()
         // A runtime failure can end a capture without a usable photo. Ignore
         // late callbacks for that request while allowing committed saves to finish.
         queue.async { [self] in
@@ -194,6 +268,7 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
     }
 
     func pause() {
+        clearFocus()
         active = false
         state = .idle
         queue.async { self.session.stopRunning() }
@@ -306,15 +381,59 @@ struct Preview: UIViewRepresentable {
     final class Surface: UIView {
         override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
     }
-    let session: AVCaptureSession
+    let camera: Camera
     func makeUIView(context: Context) -> Surface {
         let view = Surface()
         let layer = view.layer as! AVCaptureVideoPreviewLayer
-        layer.session = session
+        layer.session = camera.session
+        camera.previewLayer = layer
         layer.videoGravity = .resizeAspectFill
         return view
     }
     func updateUIView(_ view: Surface, context: Context) {}
+}
+
+struct FocusPreview: View {
+    @ObservedObject var camera: Camera
+
+    var body: some View {
+        GeometryReader { geometry in
+            ZStack {
+                #if targetEnvironment(simulator)
+                Image(uiImage: Camera.sample)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: geometry.size.width, height: geometry.size.height)
+                    .clipped()
+                Text("시뮬레이터 · 샘플 촬영").offset(y: 90)
+                #else
+                Preview(camera: camera)
+                #endif
+                if let point = camera.focusPoint {
+                    RoundedRectangle(cornerRadius: 8)
+                        .stroke(.yellow, lineWidth: 2)
+                        .shadow(radius: 2)
+                        .frame(width: 62, height: 62)
+                        .position(point)
+                        .accessibilityElement()
+                        .accessibilityLabel("초점 지점")
+                        .accessibilityIdentifier("focus-marker")
+                } else if camera.focusUnavailable {
+                    Text("초점을 조절할 수 없어요.")
+                        .padding(10)
+                        .background(.black.opacity(0.65), in: Capsule())
+                }
+            }
+            .frame(width: geometry.size.width, height: geometry.size.height)
+            .clipped()
+            .contentShape(Rectangle())
+            .simultaneousGesture(SpatialTapGesture().onEnded { tap in
+                camera.focus(at: tap.location, in: geometry.size)
+            })
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("focus-preview")
+        }
+    }
 }
 
 struct CameraScreen: View {
@@ -349,12 +468,7 @@ struct CameraScreen: View {
                 case .starting: ProgressView()
                 case .interrupted: Text("카메라 사용이 잠시 중단됐어요.")
                 case .ready:
-                    #if targetEnvironment(simulator)
-                    Image(uiImage: Camera.sample).resizable().scaledToFit()
-                    Text("시뮬레이터 · 샘플 촬영").offset(y: 90)
-                    #else
-                    Preview(session: camera.session)
-                    #endif
+                    FocusPreview(camera: camera)
                 case .denied, .restricted:
                     VStack(spacing: 24) {
                         if camera.state == .denied {
