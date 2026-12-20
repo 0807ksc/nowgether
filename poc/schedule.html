@@ -42,7 +42,7 @@ footer{margin-top:22px}
 <div class="hero"><div><small>개발 일정　/　2026.12 — 2027.09</small><h1>iPhone 첫 베타 준비</h1><div id="next"></div></div>
 <div><small>1차 오픈 검수 완료</small><div id="number"></div><progress max="10" value="0"></progress><small id="days"></small></div></div>
 <div class="dates">
-<article><small>2026 · 첫 실기기 시연</small><strong>12월 31일</strong>오프라인 촬영</article>
+<article><small>2026 · 시뮬레이터 시연</small><strong>12월 31일</strong>오프라인 촬영</article>
 <article><small>2027 · 1차 오픈</small><strong>2월 8일</strong>iPhone 30~50명</article>
 <article><small>2027 · 2차 오픈</small><strong>4월 19일</strong>통합 베타 100~300명</article>
 <article><small>2027 · 정식 오픈</small><strong>7월 5일 · iOS</strong>9월 27일 · Android</article>
@@ -50,7 +50,7 @@ footer{margin-top:22px}
 <section style="margin-top:16px">
 <div class="row"><b>S0 · 실기기 준비</b><a href="https://github.com/0807ksc/nowgether/milestone/1">GitHub 이슈 ↗</a><a href="https://github.com/0807ksc/nowgether/blob/main/doc/sprint-s0.md">상세 설계 ↗</a><a href="https://github.com/0807ksc/nowgether/milestone/2">S1 이슈 ↗</a></div>
 주 기기 12 Pro Max · 비교 12 · 보조 12 Pro<br>
-<small>12/20 · 12 Pro Max에서 0.1.0 (1) 설치·실행 완료 · 오프라인 촬영과 잠금 복귀 확인 대기 · 팀 진행 상황은 GitHub에서 확인하세요.</small>
+<small>12/20 · 12 Pro Max에서 0.1.0 (1) 설치·실행 완료 · 케이블 분리 후 재실행·잠금 복귀·비행기 모드 확인 완료 · 팀 진행 상황은 GitHub에서 확인하세요.</small>
 </section>
 <nav><div><button aria-pressed="true">스프린트</button><button aria-pressed="false">전체 일정</button><button aria-pressed="false">오픈 검수</button></div>
 <select aria-label="담당 영역"><option>전체 영역</option><option>iOS</option><option>서버</option><option>관리자</option><option>Android</option></select></nav>
@@ -61,13 +61,13 @@ footer{margin-top:22px}
 const sprints = [
   [
     "S0 12/19–27",
-    "12 Pro Max 케이블 분리·잠금 복귀 확인, 12와 12 Pro의 OS·점검일 기록",
+    "주 기기 기본 동작 확인 완료 · 12와 12 Pro는 기능 구현률 90%부터 통합 검수",
     "테스트 배포 권한, 기종·OS 목록, 피드백 담당 지정"
   ],
   [
     "S1 12/19–01/03 · 오프라인 기능 선행",
     "권한 거절·설정 복귀 → 미리보기 → 셔터 → 파일 저장 및 재열기",
-    "12/31 비행기 모드 첫 촬영, 주말까지 10장 재실행 확인"
+    "시뮬레이터 샘플 10장 저장·재실행 확인"
   ],
   [
     "S2 01/04–10",
@@ -150,7 +150,7 @@ const later = [
 ];
 const checks = [
     ['12.19–27','iOS','두 기기 확보 및 서명한 앱 실행'],
-    ['12.28–01.03','iOS','비행기 모드에서 10장 촬영 후 재실행해 열기'],
+    ['구현 90% 이후','iOS','실기기 비행기 모드에서 촬영한 10장의 수량·방향·내용 대조'],
     ['01.04–10','iOS','초점·줌과 기기별 지원값 대조'],
     ['01.11–17','iOS','노출 고정·자동 복귀 및 실제 적용값 확인'],
     ['01.18–24','iOS','코칭 전후 비교 및 삭제 후 재실행'],
