@@ -176,6 +176,9 @@ struct CoachingOverlay: View {
         guard enabled, let point, size.width > 0, size.height > 0 else { return }
         let normalized = CGPoint(x: point.x / size.width, y: point.y / size.height)
         #if targetEnvironment(simulator)
+        #if DEBUG
+        guard !ProcessInfo.processInfo.arguments.contains("-noCoachAnalysis") else { return }
+        #endif
         hint = Astra.decide(CoachingMeter.scene(point: normalized, stable: 3)).shortMessage
         #else
         guard let layer = camera.previewLayer, let limits = camera.exposureCapabilities,
