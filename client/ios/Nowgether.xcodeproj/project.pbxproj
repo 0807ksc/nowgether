@@ -11,8 +11,10 @@
 		BDC6591BFBBFA3F9B25A4E02 /* CaptureTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F318188CBF72E7CA77DB235D /* CaptureTests.swift */; };
 		B0C012DB420409DAAF000002 /* ExposureCapabilitiesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0C012DB420409DAAF000002 /* ExposureCapabilitiesTests.swift */; };
 		B0C012DB420409DAAF000003 /* ExposureCapabilities.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0C012DB420409DAAF000001 /* ExposureCapabilities.swift */; };
+		D0C012DB420409DAAF000003 /* ExposureSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0C012DB420409DAAF000001 /* ExposureSettings.swift */; };
 		F007B210245BCAA0A611A2C0 /* NowgetherApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31310C00638897DAC538F6A1 /* NowgetherApp.swift */; };
 		B0C012DB420409DAAF000001 /* ExposureCapabilities.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0C012DB420409DAAF000001 /* ExposureCapabilities.swift */; };
+		D0C012DB420409DAAF000001 /* ExposureSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0C012DB420409DAAF000001 /* ExposureSettings.swift */; };
 		F49CB5B24EF0ADC166E2022B /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 354BF469CA533966C840258C /* Foundation.framework */; };
 /* End PBXBuildFile section */
 
@@ -31,6 +33,7 @@
 		30A9B7B374F86A32A7CB99F1 /* Nowgether.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Nowgether.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		31310C00638897DAC538F6A1 /* NowgetherApp.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = NowgetherApp.swift; sourceTree = "<group>"; };
 		A0C012DB420409DAAF000001 /* ExposureCapabilities.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ExposureCapabilities.swift; sourceTree = "<group>"; };
+		C0C012DB420409DAAF000001 /* ExposureSettings.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ExposureSettings.swift; sourceTree = "<group>"; };
 		354BF469CA533966C840258C /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = System/Library/Frameworks/Foundation.framework; sourceTree = SDKROOT; };
 		49E6307FBA958628F3181328 /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = System/Library/Frameworks/Foundation.framework; sourceTree = SDKROOT; };
 		F318188CBF72E7CA77DB235D /* CaptureTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = CaptureTests.swift; sourceTree = "<group>"; };
@@ -62,6 +65,7 @@
 			children = (
 				31310C00638897DAC538F6A1 /* NowgetherApp.swift */,
 				A0C012DB420409DAAF000001 /* ExposureCapabilities.swift */,
+				C0C012DB420409DAAF000001 /* ExposureSettings.swift */,
 			);
 			name = Nowgether;
 			path = Nowgether;
@@ -206,6 +210,7 @@
 				BDC6591BFBBFA3F9B25A4E02 /* CaptureTests.swift in Sources */,
 				B0C012DB420409DAAF000002 /* ExposureCapabilitiesTests.swift in Sources */,
 				B0C012DB420409DAAF000003 /* ExposureCapabilities.swift in Sources */,
+				D0C012DB420409DAAF000003 /* ExposureSettings.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -215,6 +220,7 @@
 			files = (
 				F007B210245BCAA0A611A2C0 /* NowgetherApp.swift in Sources */,
 				B0C012DB420409DAAF000001 /* ExposureCapabilities.swift in Sources */,
+				D0C012DB420409DAAF000001 /* ExposureSettings.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
