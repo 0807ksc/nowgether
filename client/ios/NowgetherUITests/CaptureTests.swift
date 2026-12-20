@@ -2,6 +2,43 @@ import XCTest
 
 final class CaptureTests: XCTestCase {
     #if targetEnvironment(simulator)
+    func testCoachingKeepsLockedExposureAndWorksWithoutAnalysis() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        for unavailable in [false, true] {
+            app.launchArguments = unavailable ? ["-noCoachAnalysis"] : []
+            app.launch()
+            app.buttons["카메라 열기"].tap()
+            let toggle = app.buttons["coach-toggle"]
+            if toggle.value as? String == "꺼짐" { toggle.tap() }
+            let iso = app.buttons["exposure-iso"]
+            iso.tap()
+            app.buttons["100"].tap()
+            iso.tap()
+            let preview = app.otherElements["focus-preview"]
+            let hint = app.staticTexts["coach-hint"]
+            preview.tap()
+            if !unavailable {
+                XCTAssertTrue(hint.waitForExistence(timeout: 3))
+                preview.coordinate(withNormalizedOffset: CGVector(dx: 0.33, dy: 0.33)).tap()
+                XCTAssertFalse(hint.exists)
+                toggle.tap()
+                preview.tap()
+            }
+            XCTAssertFalse(hint.exists)
+            XCTAssertTrue(iso.label.contains("100"))
+            let album = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '보관함 '")).firstMatch
+            let count = try XCTUnwrap(Int(album.label.split(separator: " ").last.map(String.init) ?? ""))
+            app.buttons["촬영"].tap()
+            XCTAssertTrue(app.buttons["보관함 \(count + 1)"].waitForExistence(timeout: 8))
+            XCTAssertTrue(iso.label.contains("100"))
+            if !unavailable { toggle.tap() }
+            app.terminate()
+        }
+    }
+    #endif
+
+    #if targetEnvironment(simulator)
     func testAlbumComparison() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
