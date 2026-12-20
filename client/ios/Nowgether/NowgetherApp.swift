@@ -642,16 +642,16 @@ struct CameraScreen: View {
 }
 
 extension Camera {
-    func meter(_ settings: ExposureSettings, limits: ExposureCapabilities) async {
+    @MainActor func meter(_ settings: ExposureSettings, limits: ExposureCapabilities) async {
         #if !targetEnvironment(simulator)
         let ticket = attempt
         repeat {
             guard !Task.isCancelled, attempt == ticket, state == .ready else { return }
             if !busy {
                 let ok = await withCheckedContinuation { continuation in
-                    queue.async { [self] in
+                    queue.async(execute: DispatchWorkItem { [self] in
                         continuation.resume(returning: configureExposure(settings, limits))
-                    }
+                    })
                 }
                 guard !Task.isCancelled, attempt == ticket else { return }
                 if !ok {
