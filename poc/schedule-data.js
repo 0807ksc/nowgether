@@ -30,11 +30,14 @@ const releaseSchedule = (() => {
     [sprintLabels[3],'iOS','노출 고정·자동 복귀 및 실제 적용값 확인'],
     [sprintLabels[4],'iOS','코칭 전후 비교 및 삭제 후 재실행'],
     [sprintLabels[5],'iOS','100회 중 99회 이상 저장, 유실 0건, p95 2초 이내'],
-    [sprintLabels[5],'운영','5명 중 4명이 도움 없이 2분 안에 비교 완료'],
+    [sprintLabels[7],'운영','5명 중 4명이 도움 없이 2분 안에 비교 완료'],
     [sprintLabels[6],'서버','서버 중단 시 촬영 가능, 사진·위치·경로 전송 0건'],
     [sprintLabels[6],'운영','유료 팀 등록, TestFlight 제출 권한·심사 승인 확인'],
     [sprintLabels[7],'운영','TestFlight 첫 초대 및 설치 확인']
   ];
-  return {start, demo, beta, integrated, ios, android, sprintDates, sprintLabels, checks,
+  // 기존 브라우저의 검수 키를 유지한다. 6과 9는 배포 후 운영 항목이다.
+  const releaseChecks = checks.map(([date, team, title], id) => ({date, team, title, id}))
+    .filter(item => item.id !== 6 && item.id !== 9);
+  return {releaseChecks, start, demo, beta, integrated, ios, android, sprintDates, sprintLabels, checks,
           stages, limited, androidSubmission, androidBeta, range, short};
 })();

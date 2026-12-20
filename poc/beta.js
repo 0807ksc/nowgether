@@ -41,17 +41,17 @@ if (scene === 'beta') {
     <h2>1차 오픈 준비 <span id="count"></span></h2>
     <p>아래는 이 브라우저에서 직접 관리하는 검수 기록입니다.</p>
     <div id="tasks"></div><p id="feedback" role="status"></p>`;
-  const tasks = releaseSchedule.checks;
+  const tasks = releaseSchedule.releaseChecks;
   const status = beta.querySelector('#feedback');
   const count = beta.querySelector('#count');
   function updateCount() {
     count.textContent = beta.querySelectorAll('input:checked').length + ' / ' + tasks.length;
   }
-  tasks.forEach(([date, team, title], i) => {
+  tasks.forEach(({date, team, title, id}) => {
     const label = document.createElement('label');
     label.innerHTML = `<input type="checkbox"><small>${date} · ${team}</small><span>${title}</span>`;
     const box = label.querySelector('input');
-    const key = 'nowgether.beta.task.' + i;
+    const key = 'nowgether.beta.task.' + id;
     try { box.checked = localStorage.getItem(key) === '1'; } catch { status.textContent = '기록 저장이 제한되어 있어요.'; }
     box.onchange = () => {
       try { localStorage.setItem(key, box.checked ? '1' : '0'); }
