@@ -227,3 +227,45 @@ extension CaptureTests {
         XCTAssertEqual(mode.label, "AUTO")
     }
 }
+
+extension CaptureTests {
+    func testExposureAcrossZoomAndInterruption() {
+        #if targetEnvironment(simulator)
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-simulateCaptureEvents"]
+        app.launch()
+        app.buttons["카메라 열기"].tap()
+        let mode = app.staticTexts["exposureMode"]
+        XCTAssertEqual(mode.label, "AUTO")
+        let shutter = app.buttons["exposure-shutter"]
+        shutter.tap()
+        app.buttons["1/60"].tap()
+        shutter.tap()
+        let preview = app.otherElements["focus-preview"]
+        preview.pinch(withScale: 2, velocity: 2)
+        let zoom = app.buttons["camera.zoom"]
+        XCTAssertTrue(zoom.isEnabled)
+        XCTAssertEqual(mode.label, "S")
+        XCTAssertTrue(shutter.label.contains("1/60"))
+        app.buttons["중단"].tap()
+        XCTAssertTrue(app.staticTexts["카메라 사용이 잠시 중단됐어요."].waitForExistence(timeout: 5))
+        app.buttons["복구"].tap()
+        XCTAssertTrue(shutter.waitForExistence(timeout: 5))
+        XCTAssertTrue(shutter.label.contains("1/60"))
+        XCTAssertEqual(mode.label, "S")
+        preview.pinch(withScale: 2, velocity: 2)
+        let before = zoom.value as? String
+        XCTAssertTrue(zoom.isEnabled)
+        app.buttons["전체 자동"].tap()
+        XCTAssertEqual(mode.label, "AUTO")
+        XCTAssertEqual(zoom.value as? String, before)
+        XCTAssertTrue(shutter.label.contains("AUTO"))
+        let album = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '보관함 '")).firstMatch
+        let previous = album.label
+        app.buttons["촬영"].tap()
+        let saved = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label != %@", previous), object: album)
+        XCTAssertEqual(XCTWaiter.wait(for: [saved], timeout: 8), .completed)
+        #endif
+    }
+}
