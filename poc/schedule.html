@@ -40,17 +40,17 @@ footer{margin-top:22px}
 <main>
 <header><b>nowgether</b><a href="./?scene=beta">1차 오픈 PoC ↗</a></header>
 <div class="hero"><div><small>개발 일정 · 1차 비공개 베타</small><h1>iPhone 첫 베타 준비</h1><div id="next"></div></div>
-<div><small>1차 오픈 검수 완료</small><div id="number"></div><progress max="10" value="0"></progress><small id="days"></small></div></div>
+<div><small>1차 오픈 검수 완료</small><div id="number"></div><progress max="8" value="0"></progress><small id="days"></small></div></div>
 <div class="dates"></div>
 <section style="margin-top:16px">
 <div class="row"><b>S0 · 실기기 준비</b><a href="https://github.com/0807ksc/nowgether/milestone/1">GitHub 이슈 ↗</a><a href="https://github.com/0807ksc/nowgether/blob/main/doc/sprint-s0.md">상세 설계 ↗</a><a href="https://github.com/0807ksc/nowgether/milestone/2">S1 이슈 ↗</a></div>
 실기기 · iPhone 12 Pro Max 한 대<br>
 <small>12 Pro Max에서 0.1.0 (1) 설치·실행 및 저장 공간 확인 완료 · 케이블 분리 후 재실행·잠금 복귀·비행기 모드 확인 완료 · 팀 진행 상황은 GitHub에서 확인하세요.</small>
 </section>
-<nav><div><button aria-pressed="true">스프린트</button><button aria-pressed="false">전체 일정</button><button aria-pressed="false">오픈 검수</button></div>
+<nav><div><button aria-pressed="true">스프린트</button><button aria-pressed="false">전체 일정</button><button aria-pressed="false">오픈 검수</button><button aria-pressed="false">배포 후 운영</button></div>
 <select aria-label="담당 영역"><option>전체 영역</option><option>iOS</option><option>서버</option><option>관리자</option><option>Android</option></select></nav>
 <div id="list"></div>
-<footer>iOS 실기기 실행, Spring Boot Swagger 검증, Android 프로젝트 구성 완료. 관리자 웹은 개발 전입니다. 일정은 검수와 심사 결과에 따라 조정됩니다.<p id="notice" role="status">체크 기록은 이 브라우저에 저장됩니다. 오픈 검수 10개 항목은 같은 브라우저의 베타 PoC와 연동됩니다.</p></footer>
+<footer>iOS 실기기 실행, Spring Boot Swagger 검증, Android 프로젝트 구성 완료. 관리자 웹은 개발 전입니다. 일정은 검수와 심사 결과에 따라 조정됩니다.<p id="notice" role="status">체크 기록은 이 브라우저에 저장됩니다. 오픈 검수 8개 항목은 같은 브라우저의 베타 PoC와 연동됩니다.</p></footer>
 </main>
 <script src="schedule-data.js"></script>
 <script>
@@ -59,7 +59,7 @@ const checks = plan.checks;
 const dateText = date => Number(date.slice(5,7)) + '월 ' + Number(date.slice(8)) + '일';
 for (const [date,title,detail] of [
   [plan.demo,'시뮬레이터 시연','오프라인 촬영'],
-  [plan.beta,'1차 오픈','iPhone 30~50명'],
+  [plan.beta,'1차 오픈','TestFlight 배포'],
   [plan.integrated,'2차 오픈','통합 베타 100~300명'],
   [plan.ios,'iOS 정식 오픈',dateText(plan.android)+' · Android']
 ]) {
@@ -89,22 +89,22 @@ const sprints = [
   [
     "S3",
     "단일 눈금, 개별 고정·전체 자동, 모드 표시",
-    "수동값 유지 확인, 모집 공지와 동의 문안 작성"
+    "수동값 유지 확인, 자동 복귀 회귀 검사"
   ],
   [
     "S4",
     "규칙 기반 코칭 연결, 끄기, 전후 비교와 삭제, 동의자용 기기 내 사용 횟수 집계",
-    "커피 촬영 과제 준비, 자유 사용 그룹과 내부 평가자 분리"
+    "코칭 전후 비교와 삭제 회귀 검사"
   ],
   [
     "S5",
     "중단·저장 실패 복구, 실측 준비",
-    "통합 검수 조건 충족 후 iPhone 12 Pro Max 100회 검수, 초보자 5명 관찰, 결함별 재현 절차 기록"
+    "통합 검수 조건 충족 후 iPhone 12 Pro Max 100회 검수, 결함별 재현 절차 기록"
   ],
   [
     "S6",
     "결함 수정, 서버 중단·네트워크 점검, 유료 등록 및 권한 확인 후 외부 심사 제출",
-    "승인 빌드 번호, 지원 기종, 알려진 한계, 초대 명단과 중단 책임자 확인"
+    "승인 빌드 번호, 지원 기종, 알려진 한계, 배포 중단 책임자 확인"
   ],
   [
     "S7",
@@ -142,17 +142,17 @@ function done(id) {
   catch { return false; }
 }
 function summary() {
-  const n = checks.filter((_,i) => done(i)).length;
-  const first = checks.find((_,i) => !done(i));
-  document.querySelector('#number').textContent = n + ' / 10';
+  const n = plan.releaseChecks.filter(item => done(item.id)).length;
+  const first = plan.releaseChecks.find(item => !done(item.id));
+  document.querySelector('#number').textContent = n + ' / ' + plan.releaseChecks.length;
   document.querySelector('progress').value = n;
-  document.querySelector('#next').textContent = first ? '다음 검수 · ' + first[2] : '검수 기록 완료 · 베타 사용 지표 확인';
+  document.querySelector('#next').textContent = first ? '다음 검수 · ' + first.title : '검수 기록 완료 · 베타 사용 지표 확인';
   const days = Math.ceil((Date.parse(plan.beta+'T00:00:00+09:00') - Date.now()) / 86400000);
   document.querySelector('#days').textContent = days > 0 ? '첫 베타 목표일까지 ' + days + '일' : '첫 베타 목표일 · '+plan.beta;
 }
 let mode = 0;
 function group(title, rows) {
-  const visible = rows.filter(([,team]) => !filter.selectedIndex || team === filter.value);
+  const visible = rows.filter(([,team]) => mode === 3 || !filter.selectedIndex || team === filter.value);
   if (!visible.length) return;
   const section = document.createElement('section');
   const head = document.createElement('div');
@@ -187,9 +187,10 @@ function group(title, rows) {
 function render() {
   summary();
   list.replaceChildren();
+  filter.hidden = mode === 3;
   tabs.forEach((tab,i) => tab.setAttribute('aria-pressed',i === mode));
   if (mode === 0) {
-    sprints.forEach(([week,dev,ops],i) => {
+    sprints.slice(0,7).forEach(([week,dev,ops],i) => {
       const rows = [['dev'+i,'iOS',dev],['ops'+i,'관리자',ops]];
       if (i === 2) rows.push(['platform','Android','공통 동작과 기기별 제약 분리']);
       if (i === 6) rows.push([7,'서버',checks[7][2]]);
@@ -212,8 +213,20 @@ function render() {
       if (i === 5) rows.push(['prod','서버','공유 출시 시 운영 배포와 장애 복구'],['review','관리자','심사 권한과 공개 중단 절차 검수']);
       group(dates[0].slice(0,4)+' · '+plan.range(dates),rows);
     });
+  } else if (mode === 2) {
+    group('배포 전 필수 검수', plan.releaseChecks.map(({id,date,team,title}) =>
+      [id,team === '운영' ? '관리자' : team,date+' · '+title]));
   } else {
-    group('첫 초대까지 필수 검수', checks.map(([date,team,text],i) => [i,team === '운영' ? '관리자' : team,date+' · '+text]));
+    const link = document.createElement('a');
+    link.href = 'https://github.com/0807ksc/nowgether/milestone/3';
+    link.textContent = '운영 이슈 · 모집, 사용성 관찰, 인터뷰 ↗';
+    list.append(link);
+    sprints.forEach(([week,dev,ops],i) => {
+      if (i < 7) return;
+      const rows = [['dev'+i,'관리자',dev],['ops'+i,'관리자',ops]];
+      if (i === 7) rows.push([9,'관리자',checks[9][2]],[6,'관리자',checks[6][2]]);
+      group(week+' · '+plan.sprintLabels[i],rows);
+    });
   }
   if (!list.children.length) list.textContent = '이 범위에 배정된 작업이 없습니다.';
 }
