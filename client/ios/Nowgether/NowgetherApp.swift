@@ -519,6 +519,77 @@ struct FocusPreview: View {
     }
 }
 
+private struct RecentComparison: View {
+    let shots: [Shot]
+
+    var body: some View {
+        if shots.isEmpty {
+            Text("사진을 찍으면 여기에 저장돼요.")
+        } else if shots.count == 1 {
+            Text("한 장 더 찍으면 최근 두 장을 비교할 수 있어요.")
+        } else {
+            DisclosureGroup("최근 두 장 비교") {
+                HStack(alignment: .top, spacing: 12) {
+                    comparisonColumn(shots[1], title: "이전 사진")
+                    comparisonColumn(shots[0], title: "최근 사진")
+                }
+                .padding(.vertical, 6)
+            }
+        }
+    }
+
+    private func comparisonColumn(_ shot: Shot, title: String) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title).font(.headline)
+            ComparisonImage(shot: shot)
+            Text(shot.date, format: .dateTime.hour().minute().second())
+                .foregroundStyle(.secondary)
+            Text("ISO " + (shot.iso?.formatted() ?? "—"))
+            Text("셔터 " + shutterLabel(shot.exposureSeconds))
+            Text("배율 " + (shot.zoom.map { $0.formatted(.number.precision(.fractionLength(0...2))) + "×" } ?? "—"))
+        }
+        .font(.caption.monospacedDigit())
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func shutterLabel(_ seconds: Double?) -> String {
+        guard let seconds, seconds > 0 else { return "—" }
+        if seconds < 0.5 { return "1/" + (1 / seconds).rounded().formatted() + "초" }
+        return seconds.formatted(.number.precision(.fractionLength(0...3))) + "초"
+    }
+}
+
+private struct ComparisonImage: View {
+    let shot: Shot
+    @State private var thumbnail: UIImage?
+
+    var body: some View {
+        Color.black.aspectRatio(3.0 / 4, contentMode: .fit)
+            .overlay {
+                if let thumbnail {
+                    Image(uiImage: thumbnail).resizable().scaledToFit()
+                        .accessibilityLabel("비교 사진")
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+            .task(id: shot.id) {
+                thumbnail = nil
+                let url = shot.file
+                let image = await Task.detached(priority: .userInitiated) {
+                    guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil as UIImage? }
+                    let options: [CFString: Any] = [
+                        kCGImageSourceCreateThumbnailFromImageAlways: true,
+                        kCGImageSourceCreateThumbnailWithTransform: true,
+                        kCGImageSourceThumbnailMaxPixelSize: 840
+                    ]
+                    return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+                        .map { UIImage(cgImage: $0) }
+                }.value
+                if !Task.isCancelled { thumbnail = image }
+            }
+    }
+}
+
 struct CameraScreen: View {
     @StateObject private var camera = Camera()
     @Environment(\.scenePhase) private var phase
@@ -604,13 +675,16 @@ struct CameraScreen: View {
                 if camera.damaged > 0 {
                     Text("읽을 수 없는 사진 \(camera.damaged)장은 원본을 보관 중입니다.")
                 }
-                List(camera.shots) { shot in
-                    if let image = UIImage(contentsOfFile: shot.file.path) {
-                        Image(uiImage: image).resizable().scaledToFit()
-                        HStack {
-                            Text(shot.date.formatted())
-                            Spacer()
-                            Button("삭제", role: .destructive) { deletion = shot }
+                List {
+                    RecentComparison(shots: camera.shots)
+                    ForEach(camera.shots) { shot in
+                        if let image = UIImage(contentsOfFile: shot.file.path) {
+                            Image(uiImage: image).resizable().scaledToFit()
+                            HStack {
+                                Text(shot.date.formatted())
+                                Spacer()
+                                Button("삭제", role: .destructive) { deletion = shot }
+                            }
                         }
                     }
                 }

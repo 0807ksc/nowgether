@@ -1,6 +1,52 @@
 import XCTest
 
 final class CaptureTests: XCTestCase {
+    #if targetEnvironment(simulator)
+    func testAlbumComparison() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launch()
+        let album = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '보관함 '")).firstMatch
+        XCTAssertTrue(album.waitForExistence(timeout: 10))
+        let initial = try XCTUnwrap(Int(album.label.split(separator: " ").last.map(String.init) ?? ""))
+        if initial == 0 {
+            album.tap()
+            XCTAssertTrue(app.staticTexts["사진을 찍으면 여기에 저장돼요."].waitForExistence(timeout: 5))
+            app.buttons["닫기"].tap()
+        }
+        app.buttons["카메라 열기"].tap()
+        app.buttons["촬영"].tap()
+        XCTAssertTrue(app.buttons["보관함 \(initial + 1)"].waitForExistence(timeout: 5))
+        if initial == 0 {
+            album.tap()
+            XCTAssertTrue(app.staticTexts["한 장 더 찍으면 최근 두 장을 비교할 수 있어요."].waitForExistence(timeout: 5))
+            app.buttons["닫기"].tap()
+        }
+        app.buttons["촬영"].tap()
+        XCTAssertTrue(app.buttons["보관함 \(initial + 2)"].waitForExistence(timeout: 5))
+        app.terminate()
+        app.launch()
+        app.buttons["보관함 \(initial + 2)"].tap()
+        app.buttons["최근 두 장 비교"].tap()
+        XCTAssertTrue(app.staticTexts["이전 사진"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.images.matching(identifier: "비교 사진").element(boundBy: 1).waitForExistence(timeout: 5))
+        XCTAssertLessThan(app.staticTexts["이전 사진"].frame.midX, app.staticTexts["최근 사진"].frame.midX)
+        XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'ISO '")).count, 2)
+        app.buttons["최근 두 장 비교"].tap()
+        app.buttons["삭제"].firstMatch.tap()
+        app.alerts.buttons["삭제"].tap()
+        XCTAssertTrue(app.navigationBars["보관함 · \(initial + 1)"].waitForExistence(timeout: 5))
+        app.terminate()
+        app.launch()
+        app.buttons["보관함 \(initial + 1)"].tap()
+        if initial == 0 {
+            XCTAssertTrue(app.staticTexts["한 장 더 찍으면 최근 두 장을 비교할 수 있어요."].waitForExistence(timeout: 5))
+        } else {
+            XCTAssertTrue(app.buttons["최근 두 장 비교"].waitForExistence(timeout: 5))
+        }
+    }
+    #endif
+
     func testCaptureAndReopen() throws {
         #if targetEnvironment(simulator)
         continueAfterFailure = false
