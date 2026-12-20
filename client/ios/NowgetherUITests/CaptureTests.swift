@@ -67,6 +67,35 @@ final class CaptureTests: XCTestCase {
         }
     }
 
+    func testTapFocusAndAutomaticReturn() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launch()
+        app.buttons["카메라 열기"].tap()
+        let preview = app.otherElements["focus-preview"]
+        XCTAssertTrue(preview.waitForExistence(timeout: 5))
+        let point = preview.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.4))
+        point.tap()
+        let marker = app.descendants(matching: .any)["focus-marker"]
+        XCTAssertTrue(marker.waitForExistence(timeout: 1))
+        XCTAssertEqual(marker.frame.midX, point.screenPoint.x, accuracy: 3)
+        XCTAssertEqual(marker.frame.midY, point.screenPoint.y, accuracy: 3)
+        XCTAssertTrue(marker.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["촬영"].isEnabled)
+    }
+
+    func testUnsupportedFocusLeavesShutterAvailable() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-unsupportedFocus"]
+        app.launch()
+        app.buttons["카메라 열기"].tap()
+        app.otherElements["focus-preview"].tap()
+        XCTAssertTrue(app.staticTexts["초점을 조절할 수 없어요."].waitForExistence(timeout: 2))
+        XCTAssertFalse(app.descendants(matching: .any)["focus-marker"].exists)
+        XCTAssertTrue(app.buttons["촬영"].isEnabled)
+    }
+
     func testSessionInterruptionAndRetry() {
         continueAfterFailure = false
         let app = XCUIApplication()
