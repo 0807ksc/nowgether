@@ -122,22 +122,45 @@ final class CaptureTests: XCTestCase {
     func testFailedSaveAllowsRetry() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchArguments = ["-failFirstSave"]
         app.launch()
         let album = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '보관함 '")).firstMatch
         XCTAssertTrue(album.waitForExistence(timeout: 10))
-        let count = try XCTUnwrap(Int(album.label.split(separator: " ").last.map(String.init) ?? ""))
+        let initial = try XCTUnwrap(Int(album.label.split(separator: " ").last.map(String.init) ?? ""))
+        app.buttons["카메라 열기"].tap()
+        app.buttons["촬영"].tap()
+        let original = app.buttons["보관함 \(initial + 1)"]
+        XCTAssertTrue(original.waitForExistence(timeout: 5))
+
+        app.terminate()
+        app.launchArguments = ["-failFirstSave"]
+        app.launch()
+        XCTAssertTrue(original.waitForExistence(timeout: 10))
         app.buttons["카메라 열기"].tap()
         app.buttons["촬영"].tap()
         XCTAssertTrue(app.alerts.buttons["확인"].waitForExistence(timeout: 5))
         app.alerts.buttons["확인"].tap()
-        XCTAssertTrue(app.buttons["보관함 \(count)"].exists)
+        XCTAssertTrue(original.exists)
+
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        XCTAssertTrue(app.staticTexts["시뮬레이터 · 샘플 촬영"].waitForExistence(timeout: 5))
+        XCTAssertTrue(original.exists)
+        XCTAssertTrue(app.buttons["촬영"].isEnabled)
         app.buttons["촬영"].tap()
-        XCTAssertTrue(app.buttons["보관함 \(count + 1)"].waitForExistence(timeout: 5))
+        let recovered = app.buttons["보관함 \(initial + 2)"]
+        XCTAssertTrue(recovered.waitForExistence(timeout: 5))
+
         app.terminate()
+        app.launchArguments = []
         app.launch()
-        XCTAssertTrue(app.buttons["보관함 \(count + 1)"].waitForExistence(timeout: 10))
+        XCTAssertTrue(recovered.waitForExistence(timeout: 10))
+        recovered.tap()
+        app.buttons["최근 두 장 비교"].tap()
+        let photos = app.images.matching(identifier: "비교 사진")
+        XCTAssertTrue(photos.element(boundBy: 1).waitForExistence(timeout: 5))
+        XCTAssertEqual(photos.count, 2)
     }
+
     func testCameraAccessRecovery() {
         continueAfterFailure = false
         let app = XCUIApplication()
