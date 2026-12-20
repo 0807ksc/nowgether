@@ -24,7 +24,7 @@ const releaseSchedule = (() => {
   const range = ([a,b]) => short(a) + '–' + short(b);
   const sprintLabels = sprintDates.map(range);
   const checks = [
-    [sprintLabels[0],'iOS','주 기기 서명 설치·실행 및 비교 기기 계획'],
+    [sprintLabels[0],'iOS','iPhone 12 Pro Max 앱 설치·실행 및 저장 공간 확인'],
     ['구현 90% 이후','iOS','실기기 비행기 모드에서 촬영한 10장의 수량·방향·내용 대조'],
     [sprintLabels[2],'iOS','초점·줌과 기기별 지원값 대조'],
     [sprintLabels[3],'iOS','노출 고정·자동 복귀 및 실제 적용값 확인'],

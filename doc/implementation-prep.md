@@ -2,7 +2,7 @@
 
 [일정 관리](https://0807ksc.github.io/nowgether/schedule.html) · 날짜는 [일정 데이터](../poc/schedule-data.js)에서만 관리한다.
 
-[S0 상세 설계](sprint-s0.md) · 주 기기 iPhone 12 Pro Max / 비교 iPhone 12 / 보조 iPhone 12 Pro
+[S0 상세 설계](sprint-s0.md) · 실기기 검수 전용 · iPhone 12 Pro Max
 
 [담당별 스프린트와 공개 일정](release-plan.md) · [1차 베타 PoC](../poc/index.html?scene=beta)
 
