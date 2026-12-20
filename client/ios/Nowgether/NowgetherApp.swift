@@ -95,16 +95,18 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
     let session = AVCaptureSession()
     private let output = AVCapturePhotoOutput()
     private let queue = DispatchQueue(label: "nowgether.camera")
-    enum State { case idle, denied, restricted, starting, ready, failed }
+    enum State { case idle, denied, restricted, starting, ready, interrupted, failed }
     @Published var state = State.idle
     @Published var busy = false
     @Published var shots = [Shot]()
     @Published var damaged = 0
     @Published var error: String?
     private var active = false
+    private var attempt = 0
 
     func resume() {
         active = true
+        attempt += 1
         #if targetEnvironment(simulator)
         #if DEBUG
         switch ProcessInfo.processInfo.environment["NOW_CAMERA_ACCESS"] {
@@ -125,26 +127,28 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
         case .restricted: state = .restricted
         case .denied: state = .denied
         case .authorized:
+            let ticket = attempt
             state = .starting
             queue.async { [self] in
                 if session.inputs.isEmpty {
                     guard let lens = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back),
                           let input = try? AVCaptureDeviceInput(device: lens),
-                          session.canAddInput(input) else { return fail() }
+                          session.canAddInput(input) else { return fail(ticket) }
                     session.beginConfiguration()
                     session.sessionPreset = .photo
                     session.addInput(input)
                     guard session.canAddOutput(output) else {
                         session.removeInput(input)
                         session.commitConfiguration()
-                        return fail()
+                        return fail(ticket)
                     }
                     session.addOutput(output)
                     session.commitConfiguration()
                 }
-                session.startRunning()
+                if !session.isRunning { session.startRunning() }
+                let result: State = session.isInterrupted ? .interrupted : (session.isRunning ? .ready : .failed)
                 DispatchQueue.main.async {
-                    if self.active { self.state = self.session.isRunning ? .ready : .failed }
+                    if self.active && self.attempt == ticket { self.state = result }
                 }
             }
         @unknown default: state = .failed
@@ -152,8 +156,31 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
         #endif
     }
 
-    private func fail() {
-        DispatchQueue.main.async { self.state = .failed }
+    private func fail(_ ticket: Int) {
+        DispatchQueue.main.async {
+            if self.active && self.attempt == ticket { self.state = .failed }
+        }
+    }
+
+    func interruptionBegan() {
+        guard active, state == .ready || state == .starting else { return }
+        attempt += 1
+        state = .interrupted
+    }
+
+    func sessionFailed() {
+        // A runtime failure can end a capture without a usable photo. Ignore
+        // late callbacks for that request while allowing committed saves to finish.
+        queue.async { [self] in
+            if pending != nil {
+                pending = nil
+                finish(nil)
+            }
+            session.stopRunning()
+        }
+        guard active else { return }
+        attempt += 1
+        state = .failed
     }
 
     func pause() {
@@ -287,14 +314,30 @@ struct CameraScreen: View {
     @State private var album = false
     @State private var deletion: Shot?
 
+    #if DEBUG && targetEnvironment(simulator)
+    private func simulate(_ name: Notification.Name) {
+        NotificationCenter.default.post(name: name, object: camera.session)
+    }
+    #endif
+
     var body: some View {
         VStack(spacing: 18) {
             Text("nowgether").font(.title.bold())
+            #if DEBUG && targetEnvironment(simulator)
+            if ProcessInfo.processInfo.arguments.contains("-simulateCaptureEvents") {
+                HStack {
+                    Button("중단") { simulate(AVCaptureSession.wasInterruptedNotification) }
+                    Button("복구") { simulate(AVCaptureSession.interruptionEndedNotification) }
+                    Button("오류") { simulate(AVCaptureSession.runtimeErrorNotification) }
+                }
+            }
+            #endif
             ZStack {
                 Color.black
                 switch camera.state {
                 case .idle: Button("카메라 열기") { entered = true; camera.resume() }.buttonStyle(.borderedProminent)
                 case .starting: ProgressView()
+                case .interrupted: Text("카메라 사용이 잠시 중단됐어요.")
                 case .ready:
                     #if targetEnvironment(simulator)
                     Image(uiImage: Camera.sample).resizable().scaledToFit()
@@ -341,11 +384,15 @@ struct CameraScreen: View {
             if value == .active && entered && !album { camera.resume() }
             else if value != .active { camera.pause() }
         }
-        .onReceive(NotificationCenter.default.publisher(for: AVCaptureSession.wasInterruptedNotification, object: camera.session)) { _ in camera.pause() }
-        .onReceive(NotificationCenter.default.publisher(for: AVCaptureSession.interruptionEndedNotification, object: camera.session)) { _ in
-            if entered && !album && phase == .active { camera.resume() }
+        .onReceive(NotificationCenter.default.publisher(for: AVCaptureSession.wasInterruptedNotification, object: camera.session)
+            .receive(on: DispatchQueue.main)) { _ in camera.interruptionBegan() }
+        .onReceive(NotificationCenter.default.publisher(for: AVCaptureSession.interruptionEndedNotification, object: camera.session)
+            .receive(on: DispatchQueue.main)) { _ in
+            if camera.state == .interrupted && entered && !album && phase == .active { camera.resume() }
         }
-        .sheet(isPresented: $album, onDismiss: { if entered { camera.resume() } }) {
+        .onReceive(NotificationCenter.default.publisher(for: AVCaptureSession.runtimeErrorNotification, object: camera.session)
+            .receive(on: DispatchQueue.main)) { _ in camera.sessionFailed() }
+        .sheet(isPresented: $album, onDismiss: { if entered && phase == .active { camera.resume() } }) {
             NavigationStack {
                 if camera.damaged > 0 {
                     Text("읽을 수 없는 사진 \(camera.damaged)장은 원본을 보관 중입니다.")

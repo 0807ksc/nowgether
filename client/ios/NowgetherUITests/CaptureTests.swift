@@ -66,5 +66,29 @@ final class CaptureTests: XCTestCase {
             app.terminate()
         }
     }
+
+    func testSessionInterruptionAndRetry() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-simulateCaptureEvents"]
+        app.launch()
+        app.buttons["카메라 열기"].tap()
+        let shutter = app.buttons["촬영"]
+        XCTAssertTrue(shutter.isEnabled)
+        app.buttons["중단"].tap()
+        XCTAssertTrue(app.staticTexts["카메라 사용이 잠시 중단됐어요."].waitForExistence(timeout: 5))
+        XCTAssertFalse(shutter.isEnabled)
+        app.buttons["복구"].tap()
+        XCTAssertTrue(shutter.isEnabled)
+        app.buttons["오류"].tap()
+        XCTAssertTrue(app.buttons["카메라 다시 열기"].waitForExistence(timeout: 5))
+        XCTAssertFalse(shutter.isEnabled)
+        app.buttons["카메라 다시 열기"].tap()
+        XCTAssertTrue(shutter.isEnabled)
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        XCTAssertTrue(app.staticTexts["시뮬레이터 · 샘플 촬영"].waitForExistence(timeout: 5))
+        XCTAssertTrue(shutter.isEnabled)
+    }
     #endif
 }
