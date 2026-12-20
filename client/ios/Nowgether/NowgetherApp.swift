@@ -189,6 +189,8 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
         active = true
         attempt += 1
         #if targetEnvironment(simulator)
+        activeExposure = ExposureCapabilities(customExposure: true, minISO: 25, maxISO: 1600,
+            minSeconds: 0.000125, maxSeconds: 0.25, minBias: -3, maxBias: 3, depthDelivery: false)
         #if DEBUG
         switch ProcessInfo.processInfo.environment["NOW_CAMERA_ACCESS"] {
         case "denied": state = .denied
@@ -591,6 +593,9 @@ private struct ComparisonImage: View {
 }
 
 struct CameraScreen: View {
+    @State private var exposure = ExposureSettings()
+    @State private var selectedControl: ExposureControl?
+
     @StateObject private var camera = Camera()
     @Environment(\.scenePhase) private var phase
     @State private var entered = false
@@ -605,7 +610,13 @@ struct CameraScreen: View {
 
     var body: some View {
         VStack(spacing: 18) {
-            Text("nowgether").font(.title.bold())
+            if let limits = camera.exposureCapabilities {
+                ExposurePanel(limits: limits, settings: $exposure, selected: $selectedControl, top: true)
+                    .disabled(camera.busy)
+                    .task(id: exposure) { await camera.meter(exposure, limits: limits) }
+            } else {
+                Text("nowgether").font(.title.bold())
+            }
             #if DEBUG && targetEnvironment(simulator)
             if ProcessInfo.processInfo.arguments.contains("-simulateCaptureEvents") {
                 HStack {
@@ -644,6 +655,10 @@ struct CameraScreen: View {
                     .padding()
                 case .failed: Button("카메라 다시 열기") { camera.resume() }
                 }
+            }
+            if let limits = camera.exposureCapabilities {
+                ExposurePanel(limits: limits, settings: $exposure, selected: $selectedControl, top: false)
+                    .disabled(camera.busy)
             }
             HStack {
                 Button("보관함 \(camera.shots.count)") { album = true }
@@ -697,5 +712,153 @@ struct CameraScreen: View {
             }.onAppear { camera.pause() }
         }
         .alert(camera.error ?? "", isPresented: Binding(get: { camera.error != nil }, set: { if !$0 { camera.error = nil } })) { Button("확인") {} }
+    }
+}
+
+extension Camera {
+    @MainActor func meter(_ settings: ExposureSettings, limits: ExposureCapabilities) async {
+        #if !targetEnvironment(simulator)
+        let ticket = attempt
+        repeat {
+            guard !Task.isCancelled, attempt == ticket, state == .ready else { return }
+            if !busy {
+                let ok = await withCheckedContinuation { continuation in
+                    queue.async(execute: DispatchWorkItem { [self] in
+                        continuation.resume(returning: configureExposure(settings, limits))
+                    })
+                }
+                guard !Task.isCancelled, attempt == ticket else { return }
+                if !ok {
+                    error = "노출 설정을 적용할 수 없어요. 전체 자동으로 돌아가 주세요."
+                    return
+                }
+                if (settings.iso == nil) == (settings.seconds == nil) { return }
+            }
+            try? await Task.sleep(nanoseconds: 400_000_000)
+        } while !Task.isCancelled
+        #endif
+    }
+
+    private func configureExposure(_ settings: ExposureSettings, _ limits: ExposureCapabilities) -> Bool {
+        guard let device = (session.inputs.first as? AVCaptureDeviceInput)?.device,
+              let target = settings.target(in: limits, currentISO: Double(device.iso),
+                  duration: device.exposureDuration.seconds, meterOffset: Double(device.exposureTargetOffset),
+                  activeBias: Double(device.exposureTargetBias)) else { return false }
+        do {
+            try device.lockForConfiguration()
+            defer { device.unlockForConfiguration() }
+            switch target {
+            case .automatic(let bias):
+                if device.isExposureModeSupported(.continuousAutoExposure) {
+                    device.exposureMode = .continuousAutoExposure
+                } else if device.exposureMode == .custom { return false }
+                if limits.biasEV?.contains(bias) == true {
+                    device.setExposureTargetBias(Float(bias), completionHandler: nil)
+                }
+            case .manual(let iso, let seconds):
+                guard device.isExposureModeSupported(.custom) else { return false }
+                let format = device.activeFormat
+                let time = CMTime(seconds: seconds, preferredTimescale: 1_000_000_000)
+                device.setExposureModeCustom(duration: min(format.maxExposureDuration,
+                    max(format.minExposureDuration, time)), iso: Float(iso), completionHandler: nil)
+            }
+            return true
+        } catch { return false }
+    }
+}
+
+private struct ExposurePanel: View {
+    let limits: ExposureCapabilities
+    @Binding var settings: ExposureSettings
+    @Binding var selected: ExposureControl?
+    let top: Bool
+
+    var body: some View {
+        VStack(spacing: 6) {
+            HStack {
+                if top {
+                    control(.iso)
+                    Text(settings.mode).accessibilityIdentifier("exposureMode")
+                    control(.bias)
+                } else {
+                    Text("조리개 고정")
+                    control(.shutter)
+                    Button("전체 자동") {
+                        settings = ExposureSettings()
+                        selected = nil
+                    }
+                }
+            }
+            if let selected, top == (selected != .shutter) {
+                let values = selected.values(in: limits)
+                if !values.isEmpty {
+                    ExposureScale(control: selected, values: values, settings: $settings)
+                        .id(selected)
+                    HStack {
+                        Button("자동") { settings[selected] = nil }
+                        if settings.mode == "M" {
+                            Text("밝기 반영은 ISO 또는 셔터를 자동으로").font(.caption)
+                        }
+                    }
+                }
+            }
+        }
+        .font(.subheadline.monospacedDigit())
+        .buttonStyle(.bordered)
+        .tint(.mint)
+        .padding(.horizontal, 8)
+    }
+
+    private func control(_ item: ExposureControl) -> some View {
+        let supported = !item.values(in: limits).isEmpty
+        let value = settings[item].map(item.label) ?? (supported ? "AUTO" : "미지원")
+        return Button(item.title + " " + value) { selected = selected == item ? nil : item }
+            .accessibilityIdentifier("exposure-\(item)")
+            .disabled(!supported)
+            .frame(maxWidth: .infinity)
+    }
+}
+
+private struct ExposureScale: View {
+    let control: ExposureControl
+    let values: [Double]
+    @Binding var settings: ExposureSettings
+    @State private var start: Int?
+
+    private var index: Int {
+        let value = settings[control] ?? (control == .iso ? 100 : control == .bias ? 0 : 1 / 60.0)
+        return values.indices.min { abs(values[$0] - value) < abs(values[$1] - value) } ?? 0
+    }
+
+    var body: some View {
+        let center = index
+        let vertical = control != .shutter
+        ZStack {
+            ForEach(values.indices, id: \.self) { i in
+                let major = vertical || (i - center).isMultiple(of: 3)
+                VStack(spacing: 0) {
+                    if !vertical { Rectangle().frame(width: 2, height: major ? 18 : 9) }
+                    if major {
+                        Button(control.label(values[i])) { settings[control] = values[i] }
+                            .buttonStyle(.plain).frame(width: 70, height: 38)
+                    }
+                }
+                .frame(height: vertical ? 40 : 58, alignment: .top)
+                .foregroundStyle(i == center ? Color.purple : .white)
+                .offset(x: vertical ? 0 : CGFloat(i - center) * 24,
+                        y: vertical ? CGFloat(center - i) * 42 : 0)
+                .accessibilityHidden(vertical && abs(i - center) > 1)
+            }
+        }
+        .frame(width: vertical ? 84 : nil, height: vertical ? 126 : 60)
+        .frame(maxWidth: .infinity, alignment: control == .iso ? .leading : control == .bias ? .trailing : .center)
+        .clipped()
+        .contentShape(Rectangle())
+        .simultaneousGesture(DragGesture().onChanged { drag in
+            if start == nil { start = center }
+            let delta = vertical ? drag.translation.height / 42 : -drag.translation.width / 24
+            let next = (start ?? center) + Int(delta.rounded())
+            settings[control] = values[min(values.count - 1, max(0, next))]
+        }.onEnded { _ in start = nil })
     }
 }

@@ -208,3 +208,22 @@ final class CaptureTests: XCTestCase {
     }
     #endif
 }
+
+extension CaptureTests {
+    func testExposureModes() {
+        let app = XCUIApplication()
+        app.launch()
+        app.buttons["카메라 열기"].tap()
+        let mode = app.staticTexts["exposureMode"]
+        app.buttons["exposure-shutter"].tap()
+        app.buttons["1/60"].tap()
+        XCTAssertEqual(mode.label, "S")
+        app.buttons["exposure-iso"].tap()
+        app.buttons["100"].tap()
+        XCTAssertEqual(mode.label, "M")
+        app.buttons["자동"].tap()
+        XCTAssertEqual(mode.label, "S")
+        app.buttons["전체 자동"].tap()
+        XCTAssertEqual(mode.label, "AUTO")
+    }
+}
