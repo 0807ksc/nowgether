@@ -298,10 +298,17 @@ extension CaptureTests {
         app.launch()
         app.buttons["카메라 열기"].tap()
         let mode = app.staticTexts["exposureMode"]
+        let preview = app.otherElements["focus-preview"]
+        let initial = preview.frame
+        let shutter = app.buttons["촬영"].frame
         app.buttons["exposure-shutter"].tap()
+        XCTAssertEqual(preview.frame, initial)
+        XCTAssertEqual(app.buttons["촬영"].frame, shutter)
         app.buttons["1/60"].tap()
         XCTAssertEqual(mode.label, "S")
         app.buttons["exposure-iso"].tap()
+        XCTAssertEqual(preview.frame, initial)
+        XCTAssertEqual(app.buttons["촬영"].frame, shutter)
         app.buttons["100"].tap()
         XCTAssertEqual(mode.label, "M")
         app.buttons["자동"].tap()
