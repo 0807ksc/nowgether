@@ -126,14 +126,30 @@ final class CoachingMeter: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
 struct CoachingOverlay: View {
     @ObservedObject var camera: Camera
     let exposure: ExposureSettings
+    let adjusting: Bool
     @AppStorage("coachEnabled") private var enabled = true
     @State private var hint = ""
     @State private var ticket = UUID()
 
     var body: some View {
         GeometryReader { geometry in
+            if enabled {
+                Path { path in
+                    for fraction in [CGFloat(1)/3, CGFloat(2)/3] {
+                        let x = geometry.size.width * fraction
+                        let y = geometry.size.height * fraction
+                        path.move(to: CGPoint(x: x, y: 0))
+                        path.addLine(to: CGPoint(x: x, y: geometry.size.height))
+                        path.move(to: CGPoint(x: 0, y: y))
+                        path.addLine(to: CGPoint(x: geometry.size.width, y: y))
+                    }
+                }
+                .stroke(.white.opacity(0.45), lineWidth: 0.7)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
             HStack {
-                if enabled && !hint.isEmpty {
+                if enabled && !adjusting && !hint.isEmpty {
                     Text(hint)
                         .font(.footnote.bold())
                         .lineLimit(1)
@@ -150,11 +166,12 @@ struct CoachingOverlay: View {
                         .padding(10)
                         .background(.black.opacity(0.75), in: Capsule())
                 }
-                .foregroundStyle(enabled ? .yellow : .white)
+                .foregroundStyle(enabled ? .mint : .white)
                 .accessibilityValue(enabled ? "켜짐" : "꺼짐")
                 .accessibilityIdentifier("coach-toggle")
             }
             .padding(10)
+            .offset(y: adjusting ? max(0, geometry.size.height - 68) : 0)
             .onChange(of: camera.focusPoint) { point in
                 update(point: point, size: geometry.size)
             }

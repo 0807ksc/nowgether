@@ -372,8 +372,8 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
         busy = true
         let date = Date()
         #if targetEnvironment(simulator)
-        let sample = Self.sample.jpegData(compressionQuality: 0.9)
         queue.async { [self] in
+            let sample = Self.sample.jpegData(compressionQuality: 0.9)
             var capture = PendingCapture(id: 0, date: date, zoom: nil, data: sample)
             #if DEBUG
             if failNextSave {
@@ -434,12 +434,7 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
     }
 
     #if targetEnvironment(simulator)
-    static let sample = UIGraphicsImageRenderer(size: CGSize(width: 320, height: 420)).image { context in
-        UIColor.systemIndigo.setFill()
-        context.fill(CGRect(x: 0, y: 0, width: 320, height: 420))
-        UIImage(systemName: "cup.and.saucer.fill")?.withTintColor(.white, renderingMode: .alwaysOriginal)
-            .draw(in: CGRect(x: 100, y: 155, width: 120, height: 100))
-    }
+    static let sample = UIImage(named: "cafe") ?? UIImage(systemName: "photo")!
     #endif
 }
 
@@ -474,7 +469,11 @@ struct FocusPreview: View {
                     .frame(width: geometry.size.width, height: geometry.size.height)
                     .scaleEffect(camera.zoomFactor)
                     .clipped()
-                Text("시뮬레이터 · 샘플 촬영").offset(y: 90)
+                Text("시뮬레이터 · 샘플 촬영")
+                    .font(.caption2.weight(.medium))
+                    .padding(7).background(.black.opacity(0.56), in: Capsule())
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                    .padding(12).allowsHitTesting(false)
                 #else
                 Preview(camera: camera)
                 #endif
@@ -610,8 +609,17 @@ struct CameraScreen: View {
     }
     #endif
 
+    private var instruction: String {
+        switch selectedControl {
+        case .iso: return "위아래로 밀어 감도를 조절하세요"
+        case .bias: return exposure.mode == "M" ? "밝기 반영은 ISO 또는 셔터를 자동으로" : "위아래로 밀어 밝기를 조절하세요"
+        case .shutter: return "눈금을 좌우로 밀거나 셔터 속도를 누르세요"
+        case nil: return "피사체를 탭해 초점 잡기  ·  두 손가락으로 확대"
+        }
+    }
+
     var body: some View {
-        VStack(spacing: 18) {
+        VStack(spacing: 8) {
             if let limits = camera.exposureCapabilities {
                 ExposurePanel(limits: limits, settings: $exposure, selected: $selectedControl, top: true)
                     .disabled(camera.busy)
@@ -631,12 +639,42 @@ struct CameraScreen: View {
             ZStack {
                 Color.black
                 switch camera.state {
-                case .idle: Button("카메라 열기") { entered = true; camera.resume() }.buttonStyle(.borderedProminent)
+                case .idle:
+                    VStack(spacing: 18) {
+                        Image(systemName: "viewfinder").font(.system(size: 48)).foregroundStyle(.mint)
+                        Text("초점부터 노출까지").font(.title2.bold())
+                        Text("피사체를 탭하고 촬영 팁을 확인해 보세요.\n사진은 이 기기의 보관함에 저장돼요.")
+                            .multilineTextAlignment(.center).foregroundStyle(.secondary)
+                        Button("카메라 열기") { entered = true; camera.resume() }
+                            .buttonStyle(.borderedProminent).tint(.mint).foregroundStyle(.black)
+                            .controlSize(.large)
+                    }
                 case .starting: ProgressView()
                 case .interrupted: Text("카메라 사용이 잠시 중단됐어요.")
                 case .ready:
                     FocusPreview(camera: camera)
-                        .overlay(alignment: .top) { CoachingOverlay(camera: camera, exposure: exposure) }
+                        .overlay(alignment: .top) { CoachingOverlay(camera: camera, exposure: exposure, adjusting: selectedControl != nil) }
+                        .clipShape(RoundedRectangle(cornerRadius: 18))
+                        .overlay(alignment: selectedControl == .shutter ? .bottom : .top) {
+                            if let limits = camera.exposureCapabilities, let control = selectedControl {
+                                let values = control.values(in: limits)
+                                if !values.isEmpty {
+                                    VStack(spacing: 4) {
+                                        ExposureScale(control: control, values: values, settings: $exposure)
+                                            .id(control)
+                                        Button("자동") { exposure[control] = nil }
+                                            .font(.subheadline.bold()).frame(minWidth: 72, minHeight: 44)
+                                            .foregroundStyle(.mint)
+                                    }
+                                    .frame(width: control == .shutter ? nil : 108)
+                                    .padding(.vertical, 6)
+                                    .background(.black.opacity(0.76), in: RoundedRectangle(cornerRadius: 18))
+                                    .frame(maxWidth: .infinity, alignment: control == .iso ? .leading : control == .bias ? .trailing : .center)
+                                    .padding(8)
+                                    .disabled(camera.busy)
+                                }
+                            }
+                        }
                 case .denied, .restricted:
                     VStack(spacing: 24) {
                         if camera.state == .denied {
@@ -663,19 +701,53 @@ struct CameraScreen: View {
                 ExposurePanel(limits: limits, settings: $exposure, selected: $selectedControl, top: false)
                     .disabled(camera.busy)
             }
+            if camera.state == .ready {
+                Text(instruction)
+                    .font(.caption).foregroundStyle(.secondary)
+                    .lineLimit(1).minimumScaleFactor(0.75)
+            }
             HStack {
-                Button("보관함 \(camera.shots.count)") { album = true }
+                Button { album = true } label: {
+                    Group {
+                        if let shot = camera.shots.first, let photo = UIImage(contentsOfFile: shot.file.path) {
+                            Image(uiImage: photo).resizable().scaledToFill()
+                        } else {
+                            Image(systemName: "photo.on.rectangle").font(.title2)
+                        }
+                    }
+                    .frame(width: 48, height: 48).background(.white.opacity(0.1))
+                    .clipShape(RoundedRectangle(cornerRadius: 13))
+                    .overlay(RoundedRectangle(cornerRadius: 13).stroke(.white.opacity(0.5)))
+                }.foregroundStyle(.white).accessibilityLabel("보관함 \(camera.shots.count)")
                 Spacer()
                 Button { camera.shoot() } label: {
                     Circle().fill(.white).frame(width: 64, height: 64).padding(5).overlay(Circle().stroke(.white, lineWidth: 2))
                 }.accessibilityLabel("촬영").disabled(camera.state != .ready || camera.busy)
                     .opacity(camera.state == .ready && !camera.busy ? 1 : 0.35)
                 Spacer()
-                Text(camera.busy ? "저장 중" : "").frame(width: 70)
-            }.padding()
+                Group {
+                    if camera.busy { ProgressView().accessibilityLabel("저장 중") }
+                    else {
+                        Button { exposure = ExposureSettings(); selectedControl = nil } label: {
+                            Image(systemName: "arrow.counterclockwise")
+                                .font(.title3).frame(width: 48, height: 48)
+                                .background(.white.opacity(0.12), in: Circle())
+                        }.foregroundStyle(.mint).accessibilityLabel("전체 자동")
+                            .disabled(camera.state != .ready)
+                    }
+                }.frame(width: 48)
+            }.padding(.horizontal, 26).padding(.bottom, 6)
         }
         .background(Color.black.ignoresSafeArea()).preferredColorScheme(.dark)
-        .onAppear { camera.refresh() }
+        .onAppear {
+            camera.refresh()
+            #if !targetEnvironment(simulator)
+            if AVCaptureDevice.authorizationStatus(for: .video) == .authorized && !entered {
+                entered = true
+                camera.resume()
+            }
+            #endif
+        }
         .onChange(of: phase) { value in
             if value == .active && entered && !album { camera.resume() }
             else if value != .active { camera.pause() }
@@ -777,48 +849,41 @@ private struct ExposurePanel: View {
     let top: Bool
 
     var body: some View {
-        VStack(spacing: 6) {
-            HStack {
-                if top {
-                    control(.iso)
-                    Text(settings.mode).accessibilityIdentifier("exposureMode")
-                    control(.bias)
-                } else {
-                    Text("조리개 고정")
-                    control(.shutter)
-                    Button("전체 자동") {
-                        settings = ExposureSettings()
-                        selected = nil
-                    }
-                }
-            }
-            if let selected, top == (selected != .shutter) {
-                let values = selected.values(in: limits)
-                if !values.isEmpty {
-                    ExposureScale(control: selected, values: values, settings: $settings)
-                        .id(selected)
-                    HStack {
-                        Button("자동") { settings[selected] = nil }
-                        if settings.mode == "M" {
-                            Text("밝기 반영은 ISO 또는 셔터를 자동으로").font(.caption)
-                        }
-                    }
-                }
+        HStack(spacing: 8) {
+            if top {
+                control(.iso)
+                Text(settings.mode).font(.caption.bold()).foregroundStyle(.mint)
+                    .frame(width: 78).accessibilityIdentifier("exposureMode")
+                control(.bias)
+            } else {
+                VStack(spacing: 2) {
+                    Text("조리개").font(.caption)
+                    Text("고정").font(.headline)
+                }.foregroundStyle(.secondary).frame(maxWidth: .infinity)
+                control(.shutter)
             }
         }
-        .font(.subheadline.monospacedDigit())
-        .buttonStyle(.bordered)
-        .tint(.mint)
-        .padding(.horizontal, 8)
+        .padding(.horizontal, 14)
     }
 
     private func control(_ item: ExposureControl) -> some View {
         let supported = !item.values(in: limits).isEmpty
         let value = settings[item].map(item.label) ?? (supported ? "AUTO" : "미지원")
-        return Button(item.title + " " + value) { selected = selected == item ? nil : item }
-            .accessibilityIdentifier("exposure-\(item)")
-            .disabled(!supported)
-            .frame(maxWidth: .infinity)
+        let accent: Color = item == .shutter ? Color(red: 0.79, green: 0.71, blue: 1) : .mint
+        return Button { selected = selected == item ? nil : item } label: {
+            VStack(spacing: 2) {
+                Text(item.title).font(.caption).foregroundStyle(.secondary)
+                Text(value).font(.headline.monospacedDigit())
+                    .foregroundStyle(selected == item || settings[item] != nil ? accent : .white)
+            }
+            .frame(maxWidth: .infinity, minHeight: 50)
+            .background(selected == item ? accent.opacity(0.18) : .white.opacity(0.055),
+                        in: RoundedRectangle(cornerRadius: 16))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(item.title + " " + value)
+        .accessibilityIdentifier("exposure-\(item)")
+        .disabled(!supported)
     }
 }
 
@@ -847,14 +912,14 @@ private struct ExposureScale: View {
                     }
                 }
                 .frame(height: vertical ? 40 : 58, alignment: .top)
-                .foregroundStyle(i == center ? Color.purple : .white)
+                .foregroundStyle(i == center ? (vertical ? Color.mint : Color(red: 0.79, green: 0.71, blue: 1)) : .white)
                 .offset(x: vertical ? 0 : CGFloat(i - center) * 24,
                         y: vertical ? CGFloat(center - i) * 42 : 0)
                 .accessibilityHidden(vertical && abs(i - center) > 1)
             }
         }
-        .frame(width: vertical ? 84 : nil, height: vertical ? 126 : 60)
-        .frame(maxWidth: .infinity, alignment: control == .iso ? .leading : control == .bias ? .trailing : .center)
+        .frame(width: vertical ? 108 : nil, height: vertical ? 126 : 60)
+        .frame(maxWidth: .infinity)
         .clipped()
         .contentShape(Rectangle())
         .simultaneousGesture(DragGesture().onChanged { drag in

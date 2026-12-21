@@ -55,3 +55,10 @@
 내장 imagegen으로 생성한 [카페 배경](../poc/assets/cafe.png)에 사용한 프롬프트다.
 
 > Create ONE edge-to-edge vertical 3:4 smartphone photograph of a sunlit Seoul cafe table by a large window, no UI or lettering anywhere. Wide enough to allow digital zoom. A small ivory porcelain latte cup with exquisite white heart rosetta latte art, handle on the right, on a saucer, near foreground. The CENTER of the latte art is at 54 percent across, 58 percent down and the cup rim spans just 24 percent of frame width. A slice of strawberry cream sponge cake with two bright red fresh strawberry halves on a separate plate behind to the left of the latte, center at 33 percent across and 44 percent down. Higher viewpoint looking slightly down so latte surface is clear. Left edge a small clear flower vase with tiny white blossoms, soft green leaves and dark window frames behind. The sun slants across the warm wood table, dappled shadows, tactile, delicate lived-in details, rich natural colors, airy highlights, cozy yet cool, modern Seoul food photography. Leave generous negative space around the cup, especially extra wood table at bottom and sides. No people, no hands, no borders, no graphics. Authentic candid optical depth of field, sharply detailed pastry and coffee, soft bokeh background.
+
+### iOS 촬영 화면 검수
+
+- 기기에서 카메라 접근을 허용한 뒤 다시 실행하면 미리보기를 바로 연다. 최초 요청과 권한 거절 상태는 각각 안내한다.
+- 시뮬레이터는 카페 사진으로 촬영 흐름을 검수한다. 센서 노출이나 심도 변화를 재현하지 않는다. 실제 카메라는 지원 범위 안에서만 값을 선택하고 고정 조리개는 조절 버튼으로 표시하지 않는다.
+- ISO와 밝기는 상단 세로 눈금, 셔터는 하단 가로 눈금으로 전환한다. 조작 전후 미리보기와 촬영 버튼 위치가 유지돼야 한다. 개별 자동은 눈금 아래, 전체 자동은 촬영 버튼 오른쪽이다.
+- 코칭을 끄면 격자와 안내가 함께 사라진다. 왼쪽 최근 사진으로 보관함을 열어 비교·삭제하고 돌아온다. 웹의 단계별 시연과 사진 밀기는 실기기 카메라에 적용하지 않는다.
