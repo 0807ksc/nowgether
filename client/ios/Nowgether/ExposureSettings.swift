@@ -93,3 +93,22 @@ struct ExposureSettings: Equatable {
         return .manual(iso: sensitivity, seconds: seconds)
     }
 }
+
+extension ExposureSettings {
+    var needsCustomExposure: Bool { iso != nil || seconds != nil }
+
+    // Sensor gain steps and EXIF rationals need not match a requested stop exactly.
+    // A fifth of a stop is still smaller than one normal dial step.
+    func matchesPhoto(iso actualISO: Double?, seconds actualTime: Double?) -> Bool? {
+        var missing = false
+        for (requested, actual) in [(iso, actualISO), (seconds, actualTime)] {
+            guard let requested else { continue }
+            guard let actual, actual.isFinite, actual > 0 else {
+                missing = true
+                continue
+            }
+            if abs(log2(actual / requested)) > 0.2 { return false }
+        }
+        return missing ? nil : true
+    }
+}
