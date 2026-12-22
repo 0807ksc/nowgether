@@ -30,6 +30,12 @@ struct Shot: Codable, Identifiable {
         exposureSeconds = (exif?[kCGImagePropertyExifExposureTime as String] as? NSNumber)?.doubleValue
     }
 
+    var exposureLabel: String {
+        let gain = iso.map { ExposureControl.iso.label($0) } ?? "—"
+        let time = exposureSeconds.flatMap { $0 > 0 ? ExposureControl.shutter.label($0) : nil } ?? "—"
+        return "ISO " + gain + " · " + time + "초"
+    }
+
     var folder: URL { Library.root.appendingPathComponent(id.uuidString) }
     var file: URL { folder.appendingPathComponent("photo.jpg") }
 }
@@ -264,6 +270,7 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
         attempt += 1
         clearFocus()
         state = .interrupted
+        queue.async { self.cancelExposureWait() }
     }
 
     func sessionFailed() {
@@ -271,6 +278,7 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
         // A runtime failure can end a capture without a usable photo. Ignore
         // late callbacks for that request while allowing committed saves to finish.
         queue.async { [self] in
+            cancelExposureWait()
             if pending != nil {
                 pending = nil
                 finish(nil)
@@ -286,7 +294,7 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
         clearFocus()
         active = false
         state = .idle
-        queue.async { self.session.stopRunning() }
+        queue.async { self.cancelExposureWait(); self.session.stopRunning() }
     }
 
     func updatePinch(_ scale: CGFloat?) {
@@ -367,9 +375,16 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
     private var failNextSave = ProcessInfo.processInfo.arguments.contains("-failFirstSave")
     #endif
 
-    func shoot() {
+    // Only touched on the session queue. Invalidating this token also invalidates
+    // late AVFoundation completion callbacks after an interruption or timeout.
+    private var waitingForExposure: Int64?
+    private var captureExposure: ExposureSettings?
+    @Published private(set) var exposureNotice: String?
+
+    func shoot(exposure: ExposureSettings) {
         guard !busy, state == .ready else { return }
         busy = true
+        exposureNotice = nil
         let date = Date()
         #if targetEnvironment(simulator)
         queue.async { [self] in
@@ -387,11 +402,42 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
         queue.async { [self] in
             guard session.isRunning, !session.isInterrupted else { return finish(nil) }
             let settings = AVCapturePhotoSettings(format: [AVVideoCodecKey: AVVideoCodecType.jpeg])
-            let lens = (session.inputs.first as? AVCaptureDeviceInput)?.device
-            pending = PendingCapture(id: settings.uniqueID, date: date, zoom: lens.map { Double($0.videoZoomFactor) })
-            output.capturePhoto(with: settings, delegate: self)
+            guard let lens = (session.inputs.first as? AVCaptureDeviceInput)?.device else { return finish(nil) }
+            let limits = ExposureCapabilities(device: lens, output: output)
+            // Balanced photo fusion can override both ISO and duration in low light.
+            if exposure.needsCustomExposure { settings.photoQualityPrioritization = .speed }
+            let id = settings.uniqueID
+            waitingForExposure = id
+            let applied = configureExposure(exposure, limits) { [weak self] timestamp in
+                guard let self else { return }
+                self.queue.async(execute: DispatchWorkItem {
+                    guard self.waitingForExposure == id else { return }
+                    guard timestamp.isValid, self.session.isRunning, !self.session.isInterrupted,
+                          !exposure.needsCustomExposure || lens.exposureMode == .custom else {
+                        self.cancelExposureWait()
+                        return
+                    }
+                    self.waitingForExposure = nil
+                    self.captureExposure = exposure
+                    self.pending = PendingCapture(id: id, date: date, zoom: Double(lens.videoZoomFactor))
+                    self.output.capturePhoto(with: settings, delegate: self)
+                })
+            }
+            guard applied else { return cancelExposureWait() }
+            queue.asyncAfter(deadline: .now() + 3) { [self] in
+                if waitingForExposure == id { cancelExposureWait() }
+            }
         }
         #endif
+    }
+
+    private func cancelExposureWait() {
+        guard waitingForExposure != nil else { return }
+        waitingForExposure = nil
+        DispatchQueue.main.async {
+            self.busy = false
+            self.error = "노출을 적용하지 못해 촬영을 멈췄어요. 전체 자동으로 재시도해 주세요."
+        }
     }
 
     func photoOutput(_ output: AVCapturePhotoOutput, didFinishProcessingPhoto photo: AVCapturePhoto, error: Error?) {
@@ -418,7 +464,14 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
         if let capture, let data = capture.data {
             saved = try? Library.save(data, date: capture.date, zoom: capture.zoom)
         }
+        let request = captureExposure
+        captureExposure = nil
         DispatchQueue.main.async { [saved] in
+            if let saved, let request, request.needsCustomExposure {
+                let result = request.matchesPhoto(iso: saved.iso, seconds: saved.exposureSeconds)
+                let prefix = result == false ? "설정과 다르게 저장됨" : "저장"
+                self.exposureNotice = result == nil ? "저장 완료 · EXIF 확인 불가" : prefix + " · " + saved.exposureLabel
+            }
             self.busy = false
             if let saved { self.shots.insert(saved, at: 0) }
             else { self.error = "저장하지 못했어요. 저장 공간과 카메라를 확인하고 다시 찍어 주세요." }
@@ -702,7 +755,8 @@ struct CameraScreen: View {
                     .disabled(camera.busy)
             }
             if camera.state == .ready {
-                Text(instruction)
+                Text(camera.exposureNotice ?? instruction)
+                    .onChange(of: exposure) { _ in camera.clearExposureNotice() }
                     .font(.caption).foregroundStyle(.secondary)
                     .lineLimit(1).minimumScaleFactor(0.75)
             }
@@ -720,7 +774,7 @@ struct CameraScreen: View {
                     .overlay(RoundedRectangle(cornerRadius: 13).stroke(.white.opacity(0.5)))
                 }.foregroundStyle(.white).accessibilityLabel("보관함 \(camera.shots.count)")
                 Spacer()
-                Button { camera.shoot() } label: {
+                Button { camera.shoot(exposure: exposure) } label: {
                     Circle().fill(.white).frame(width: 64, height: 64).padding(5).overlay(Circle().stroke(.white, lineWidth: 2))
                 }.accessibilityLabel("촬영").disabled(camera.state != .ready || camera.busy)
                     .opacity(camera.state == .ready && !camera.busy ? 1 : 0.35)
@@ -771,7 +825,12 @@ struct CameraScreen: View {
                         if let image = UIImage(contentsOfFile: shot.file.path) {
                             Image(uiImage: image).resizable().scaledToFit()
                             HStack {
-                                Text(shot.date.formatted())
+                                VStack(alignment: .leading) {
+                                    Text(shot.date.formatted())
+                                    if shot.iso != nil || shot.exposureSeconds != nil {
+                                        Text(shot.exposureLabel).font(.caption.monospacedDigit())
+                                    }
+                                }
                                 Spacer()
                                 Button("삭제", role: .destructive) { deletion = shot }
                             }
@@ -791,9 +850,13 @@ struct CameraScreen: View {
 }
 
 extension Camera {
+    func clearExposureNotice() { exposureNotice = nil }
+
     @MainActor func meter(_ settings: ExposureSettings, limits: ExposureCapabilities) async {
         #if !targetEnvironment(simulator)
         let ticket = attempt
+        // Coalesce intermediate ticks. The shutter always submits its own snapshot.
+        try? await Task.sleep(nanoseconds: 45_000_000)
         repeat {
             guard !Task.isCancelled, attempt == ticket, state == .ready else { return }
             if !busy {
@@ -814,7 +877,8 @@ extension Camera {
         #endif
     }
 
-    private func configureExposure(_ settings: ExposureSettings, _ limits: ExposureCapabilities) -> Bool {
+    private func configureExposure(_ settings: ExposureSettings, _ limits: ExposureCapabilities,
+                                   completion: ((CMTime) -> Void)? = nil) -> Bool {
         guard let device = (session.inputs.first as? AVCaptureDeviceInput)?.device,
               let target = settings.target(in: limits, currentISO: Double(device.iso),
                   duration: device.exposureDuration.seconds, meterOffset: Double(device.exposureTargetOffset),
@@ -824,18 +888,21 @@ extension Camera {
             defer { device.unlockForConfiguration() }
             switch target {
             case .automatic(let bias):
-                if device.isExposureModeSupported(.continuousAutoExposure) {
+                if device.exposureMode != .continuousAutoExposure {
+                    guard device.isExposureModeSupported(.continuousAutoExposure) else { return false }
                     device.exposureMode = .continuousAutoExposure
-                } else if device.exposureMode == .custom { return false }
-                if limits.biasEV?.contains(bias) == true {
-                    device.setExposureTargetBias(Float(bias), completionHandler: nil)
                 }
+                if limits.biasEV?.contains(bias) == true {
+                    device.setExposureTargetBias(Float(bias), completionHandler: completion)
+                } else if bias == 0 {
+                    completion?(.zero)
+                } else { return false }
             case .manual(let iso, let seconds):
                 guard device.isExposureModeSupported(.custom) else { return false }
                 let format = device.activeFormat
                 let time = CMTime(seconds: seconds, preferredTimescale: 1_000_000_000)
                 device.setExposureModeCustom(duration: min(format.maxExposureDuration,
-                    max(format.minExposureDuration, time)), iso: Float(iso), completionHandler: nil)
+                    max(format.minExposureDuration, time)), iso: Float(iso), completionHandler: completion)
             }
             return true
         } catch { return false }

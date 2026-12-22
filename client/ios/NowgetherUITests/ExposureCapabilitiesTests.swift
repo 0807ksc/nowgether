@@ -72,3 +72,18 @@ final class ExposureSettingsTests: XCTestCase {
         XCTAssertEqual(ExposureControl.bias.values(in: limits).last, 2)
     }
 }
+
+extension ExposureSettingsTests {
+    func testSavedExposureChecksOnlyLocksAndDistinguishesMissingExif() {
+        let automatic = ExposureSettings(bias: 0.7)
+        XCTAssertFalse(automatic.needsCustomExposure)
+        let fixed = ExposureSettings(iso: 200, seconds: 1.0 / 125)
+        XCTAssertTrue(fixed.needsCustomExposure)
+        XCTAssertEqual(fixed.matchesPhoto(iso: 198, seconds: 0.0081), true)
+        XCTAssertEqual(fixed.matchesPhoto(iso: 100, seconds: 0.008), false)
+        XCTAssertEqual(fixed.matchesPhoto(iso: 200, seconds: 0.016), false)
+        XCTAssertNil(fixed.matchesPhoto(iso: 200, seconds: nil))
+        XCTAssertEqual(ExposureSettings(iso: 200).matchesPhoto(iso: 200, seconds: nil), true)
+        XCTAssertEqual(ExposureSettings(seconds: 0.01).matchesPhoto(iso: nil, seconds: 0.01), true)
+    }
+}
