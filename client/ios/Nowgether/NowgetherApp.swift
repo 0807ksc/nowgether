@@ -526,7 +526,8 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
     }
 
     #if targetEnvironment(simulator)
-    static let sample = UIImage(named: "cafe") ?? UIImage(systemName: "photo")!
+    static let sample = UIImage(contentsOfFile: Bundle.main.bundleURL.appendingPathComponent("cafe.png").path)
+        ?? UIImage(systemName: "photo")!
     #endif
 }
 

@@ -7,7 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-				B056A00CE04C101FFEB12942 = {isa = PBXBuildFile; fileRef = A056A00CE04C101FFEB12942; };
+				B0A66A0017A11E0000000001 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B0A66A0017A11E0000000002 /* Assets.xcassets */; };
 		E039A00CE04C101FFEB12942 /* AstraCoach in Frameworks */ = {isa = PBXBuildFile; productRef = D039A00CE04C101FFEB12942 /* AstraCoach */; };
 		836C5167B2B336792388099E /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 49E6307FBA958628F3181328 /* Foundation.framework */; };
 		BDC6591BFBBFA3F9B25A4E02 /* CaptureTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F318188CBF72E7CA77DB235D /* CaptureTests.swift */; };
@@ -32,7 +32,7 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
-				A056A00CE04C101FFEB12942 = {isa = PBXFileReference; lastKnownFileType = image.png; path = ../../poc/assets/cafe.png; sourceTree = SOURCE_ROOT; };
+				B0A66A0017A11E0000000002 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		1DCFBD53CE69C6CC835E606F /* NowgetherUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = NowgetherUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		30A9B7B374F86A32A7CB99F1 /* Nowgether.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Nowgether.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		31310C00638897DAC538F6A1 /* NowgetherApp.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = NowgetherApp.swift; sourceTree = "<group>"; };
@@ -71,7 +71,7 @@
 			children = (
 				31310C00638897DAC538F6A1 /* NowgetherApp.swift */,
 				A039A00CE04C101FFEB12942 /* Coaching.swift */,
-				A056A00CE04C101FFEB12942,
+				B0A66A0017A11E0000000002 /* Assets.xcassets */,
 				A0C012DB420409DAAF000001 /* ExposureCapabilities.swift */,
 				C0C012DB420409DAAF000001 /* ExposureSettings.swift */,
 			);
@@ -135,6 +135,7 @@
 				A0D4ADEEC399270FD47EE099 /* Sources */,
 				5DA0D10B659936C8AC8A768C /* Frameworks */,
 				BBF7C68FECC0E70D63292D1D /* Resources */,
+				B0A66A0017A11E0000000003 /* Simulator Preview Asset */,
 			);
 			buildRules = (
 			);
@@ -208,9 +209,21 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				B056A00CE04C101FFEB12942,
+				B0A66A0017A11E0000000001 /* Assets.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B0A66A0017A11E0000000003 /* Simulator Preview Asset */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = ();
+			inputPaths = ("$(PROJECT_DIR)/SimulatorPreview/cafe.png",);
+			name = "Simulator Preview Asset";
+			outputPaths = ("$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/cafe.png",);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "if [ \"$CONFIGURATION\" = Debug ] && [ \"$PLATFORM_NAME\" = iphonesimulator ]; then\n  mkdir -p \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH\"\n  cp \"$PROJECT_DIR/SimulatorPreview/cafe.png\" \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/cafe.png\"\nfi\n";
 		};
 		E20EF7F976AAB1E11FE2F223 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
@@ -348,6 +361,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_NSMotionUsageDescription = "촬영 중 손떨림을 감지해 촬영 방법을 안내합니다.";
@@ -371,6 +385,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_NSMotionUsageDescription = "촬영 중 손떨림을 감지해 촬영 방법을 안내합니다.";
