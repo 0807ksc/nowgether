@@ -12,15 +12,19 @@ final class CaptureTests: XCTestCase {
         let next = app.buttons["coach-next"]
         let stage = app.staticTexts["coach-stage"]
         let target = app.descendants(matching: .any)["coach-target"]
+        let subjectAnchor = app.descendants(matching: .any)["coach-subject-anchor"]
         XCTAssertFalse(target.exists, "Do not draw a fixed guide before a subject is selected")
         XCTAssertTrue(app.staticTexts["coach-instruction"].exists)
         app.otherElements["focus-preview"].tap()
+        XCTAssertTrue(subjectAnchor.waitForExistence(timeout: 2), "The selected subject location remains visible")
         XCTAssertTrue(app.staticTexts["coach-hint"].waitForExistence(timeout: 2))
         let currentHint = app.staticTexts["coach-hint"].label
         let focusMarker = app.descendants(matching: .any)["focus-marker"]
         XCTAssertTrue(target.waitForExistence(timeout: 2), "hint=\(currentHint), focus marker=\(focusMarker.exists)")
         XCTAssertTrue(focusMarker.waitForNonExistence(timeout: 3))
         XCTAssertTrue(target.exists, "The composition guide remains anchored after the focus marker fades")
+        app.otherElements["focus-preview"].coordinate(withNormalizedOffset: CGVector(dx: 0.72, dy: 0.28)).tap()
+        XCTAssertTrue(subjectAnchor.exists, "Retapping can relocate the composition anchor")
         toggle.tap()
         XCTAssertFalse(target.exists)
         XCTAssertFalse(next.exists)
