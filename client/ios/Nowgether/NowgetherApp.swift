@@ -688,7 +688,9 @@ private struct FilteredPreview: View {
 
 struct FocusPreview: View {
     @ObservedObject var camera: Camera
-    let exposure: ExposureSettings
+    @Binding var exposure: ExposureSettings
+    let coachingBrightness: Bool
+    @State private var sunPoint: CGPoint?
     @GestureState private var pinchScale: CGFloat?
 
     private var previewScale: CGFloat {
@@ -751,6 +753,22 @@ struct FocusPreview: View {
             .onChange(of: pinchScale) { camera.updatePinch($0) }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("focus-preview")
+            .onChange(of: camera.focusPoint) { point in
+                if let point { sunPoint = point }
+            }
+            .task(id: sunPoint) {
+                try? await Task.sleep(for: .seconds(5))
+                if !Task.isCancelled { sunPoint = nil }
+            }
+            .overlay {
+                if let limits = camera.exposureCapabilities, limits.biasEV != nil,
+                   let point = sunPoint ?? (coachingBrightness ? CGPoint(x: geometry.size.width - 88, y: geometry.size.height / 2) : nil) {
+                    FocusBrightness(ev: $exposure.bias, values: ExposureControl.bias.values(in: limits))
+                        .position(x: point.x + (point.x > geometry.size.width - 76 ? -54 : 54),
+                                  y: max(72, min(geometry.size.height - 72, point.y)))
+                        .disabled(camera.busy)
+                }
+            }
             .overlay(alignment: .bottom) {
                 Button(action: camera.resetZoom) {
                     Text(zoomLabel)
@@ -872,7 +890,7 @@ struct CameraScreen: View {
     var body: some View {
         VStack(spacing: 8) {
             if let limits = camera.exposureCapabilities {
-                ExposurePanel(limits: limits, settings: $exposure, selected: $selectedControl, top: true)
+                ModeDial(limits: limits, reading: camera.meteredExposure, settings: $exposure, selected: $selectedControl)
                     .disabled(camera.busy)
                     .task(id: exposure) { await camera.meter(exposure, limits: limits) }
             } else {
@@ -903,11 +921,11 @@ struct CameraScreen: View {
                 case .starting: ProgressView()
                 case .interrupted: Text("카메라 사용이 잠시 중단됐어요.")
                 case .ready:
-                    FocusPreview(camera: camera, exposure: exposure)
+                    FocusPreview(camera: camera, exposure: $exposure, coachingBrightness: selectedControl == .bias)
                         .overlay(alignment: .top) { CoachingOverlay(camera: camera, exposure: exposure, selected: $selectedControl) }
                         .clipShape(RoundedRectangle(cornerRadius: 18))
-                        .overlay(alignment: selectedControl == .shutter || selectedControl == .aperture ? .bottom : .top) {
-                            if let limits = camera.exposureCapabilities, let control = selectedControl {
+                        .overlay(alignment: .bottom) {
+                            if let limits = camera.exposureCapabilities, let control = selectedControl, control != .bias {
                                 let values = control.values(in: limits)
                                 if !values.isEmpty {
                                     VStack(spacing: 4) {
@@ -922,7 +940,7 @@ struct CameraScreen: View {
                                     .frame(width: control == .shutter || control == .aperture ? nil : 108)
                                     .padding(.vertical, 6)
                                     .background(.black.opacity(0.76), in: RoundedRectangle(cornerRadius: 18))
-                                    .frame(maxWidth: .infinity, alignment: control == .iso ? .leading : control == .bias ? .trailing : .center)
+                                    .frame(maxWidth: .infinity, alignment: .center)
                                     .padding(8)
                                     .disabled(camera.busy)
                                 }
@@ -951,7 +969,7 @@ struct CameraScreen: View {
                 }
             }
             if let limits = camera.exposureCapabilities {
-                ExposurePanel(limits: limits, settings: $exposure, selected: $selectedControl, top: false)
+                ExposurePanel(limits: limits, settings: $exposure, selected: $selectedControl, reading: camera.meteredExposure)
                     .disabled(camera.busy)
             }
             if camera.state == .ready {
@@ -1122,35 +1140,114 @@ extension Camera {
     }
 }
 
+private struct ModeDial: View {
+    let limits: ExposureCapabilities
+    let reading: MeteredExposure
+    @Binding var settings: ExposureSettings
+    @Binding var selected: ExposureControl?
+    @GestureState private var shift: CGFloat = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private let modes = ["M", "AUTO", "S", "ISO 고정"]
+    private var current: Int { modes.firstIndex(of: settings.mode) ?? 1 }
+
+    private func move(_ delta: Int) {
+        guard delta != 0 else { return }
+        let mode = modes[(current + delta + modes.count) % modes.count]
+        var next = settings
+        for item in [ExposureControl.iso, .shutter] {
+            let lock = mode == "M" || (item == .iso ? mode == "ISO 고정" : mode == "S")
+            let value = reading.value(for: item)
+            next[item] = lock ? (settings[item] ?? item.values(in: limits).min { abs($0 - value) < abs($1 - value) }) : nil
+        }
+        guard next.mode == mode else { return }
+        selected = nil
+        settings = next
+        UISelectionFeedbackGenerator().selectionChanged()
+    }
+
+    var body: some View {
+        ZStack {
+            HStack(spacing: 7) {
+                ForEach(0..<51, id: \.self) { tick in
+                    Rectangle().frame(width: 1, height: tick % 5 == 0 ? 8 : 4)
+                }
+            }.frame(width: 300).foregroundStyle(.secondary).offset(x: shift.truncatingRemainder(dividingBy: 40), y: 16)
+            ForEach(-2...2, id: \.self) { step in
+                let name = modes[(current + step + modes.count) % modes.count]
+                let x = CGFloat(step) * 94 + shift
+                Text(name).font(.headline.bold())
+                    .foregroundStyle(step == 0 ? Color.mint : .white)
+                    .opacity(max(0, 1 - Double(abs(x)) / 165))
+                    .frame(width: 90, height: 44).contentShape(Rectangle())
+                    .onTapGesture { move(step) }
+                    .accessibilityIdentifier(step == 0 ? "exposureMode" : "mode-\(name)")
+                    .accessibilityHidden(abs(step) > 1)
+                    .offset(x: x, y: -5)
+            }
+            Capsule().fill(.mint).frame(width: 3, height: 11).offset(y: 16)
+        }
+        .frame(maxWidth: .infinity).frame(height: 48).clipped()
+        .contentShape(Rectangle())
+        .gesture(DragGesture(minimumDistance: 8).updating($shift) { drag, value, _ in
+            value = min(94, max(-94, drag.translation.width))
+        }.onEnded { drag in
+            if abs(drag.translation.width) > 35 { move(drag.translation.width < 0 ? 1 : -1) }
+        })
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: shift == 0)
+        .disabled(ExposureControl.iso.values(in: limits).isEmpty || ExposureControl.shutter.values(in: limits).isEmpty)
+    }
+}
+
+private struct FocusBrightness: View {
+    @Binding var ev: Double?
+    let values: [Double]
+    @State private var origin: Double?
+    private func set(_ value: Double) {
+        let tick = values.min { abs($0 - value) < abs($1 - value) }
+        ev = tick == 0 ? nil : tick
+    }
+    var body: some View {
+        ZStack {
+            Rectangle().frame(width: 1, height: 120).opacity(0.65)
+            Image(systemName: "sun.max.fill").font(.title3)
+                .shadow(radius: 2).offset(y: -20 * (ev ?? 0))
+        }
+        .foregroundStyle(.yellow).frame(width: 44, height: 144)
+        .contentShape(Rectangle())
+        .gesture(DragGesture(minimumDistance: 2).onChanged { drag in
+            if origin == nil { origin = ev ?? 0 }
+            set((origin ?? 0) - drag.translation.height / 40)
+        }.onEnded { _ in origin = nil })
+        .onTapGesture(count: 2) { ev = nil }
+        .accessibilityElement().accessibilityLabel("밝기")
+        .accessibilityIdentifier("focus-brightness")
+        .accessibilityValue(ExposureControl.bias.label(ev ?? 0))
+        .accessibilityAdjustableAction { direction in set((ev ?? 0) + (direction == .increment ? 0.1 : -0.1)) }
+    }
+}
+
 private struct ExposurePanel: View {
     let limits: ExposureCapabilities
     @Binding var settings: ExposureSettings
     @Binding var selected: ExposureControl?
-    let top: Bool
+    let reading: MeteredExposure
 
     var body: some View {
         HStack(spacing: 8) {
-            if top {
-                control(.iso)
-                Text(settings.mode).font(.caption.bold()).foregroundStyle(.mint)
-                    .frame(width: 78).accessibilityIdentifier("exposureMode")
-                control(.bias)
-            } else {
-                control(.aperture)
-                control(.shutter)
-            }
-        }
-        .padding(.horizontal, 14)
+            control(.aperture)
+            control(.iso)
+            control(.shutter)
+        }.padding(.horizontal, 14)
     }
 
     private func control(_ item: ExposureControl) -> some View {
         let supported = !item.values(in: limits).isEmpty
         let value = settings[item].map(item.label) ?? (supported ? "AUTO" : "미지원")
-        let accent: Color = item == .shutter ? Color(red: 0.79, green: 0.71, blue: 1) : .mint
+        let accent: Color = .mint
         return Button { selected = selected == item ? nil : item } label: {
             VStack(spacing: 2) {
                 Text(item.title).font(.caption).foregroundStyle(.secondary)
-                Text(value).font(.headline.monospacedDigit())
+                Text(settings[item] == nil && supported && item != .aperture ? item.label(reading.value(for: item)) : value).font(.headline.monospacedDigit())
                     .foregroundStyle(selected == item || settings[item] != nil ? accent : .white)
             }
             .frame(maxWidth: .infinity, minHeight: 50)
