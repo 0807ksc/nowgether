@@ -1304,11 +1304,10 @@ private struct ExposureScale: View {
     private func dragEnded(_ drag: DragGesture.Value, width: CGFloat) {
         guard let origin = dragOrigin else { return }
         dragOrigin = nil
-        let actual = travel(drag.translation, width: width)
-        let predicted = travel(drag.predictedEndTranslation, width: width)
-        let extra = min(4, max(-4, (predicted - actual) * 0.4))
-        let current = bounded(origin + actual)
-        let target = Int(bounded(origin + actual + extra).rounded())
+        let current = bounded(origin + travel(drag.translation, width: width))
+        // Settle at the position under the user's finger. Velocity prediction made
+        // the selected value jump after release, which felt like the wheel skipped.
+        let target = Int(current.rounded())
         settle(from: current, to: target, followsSelection: true)
     }
 
