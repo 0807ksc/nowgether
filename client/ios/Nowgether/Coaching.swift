@@ -4,6 +4,11 @@ import CoreMotion
 import SwiftUI
 
 /// The camera queue installs this output once. Coaching and preview share the camera output but have independent lifetimes.
+struct CoachingAdvice {
+    let message: String
+    let target: CGPoint?
+}
+
 final class CoachingMeter: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     private let output = AVCaptureVideoDataOutput()
     private let motion = CMMotionManager()
@@ -42,7 +47,7 @@ final class CoachingMeter: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     }
 
     func start(point: CGPoint, sensor: CGPoint, device: AVCaptureDevice,
-               limits: ExposureCapabilities, biasLocked: Bool, onHint: @escaping (String) -> Void) {
+               limits: ExposureCapabilities, biasLocked: Bool, onHint: @escaping (CoachingAdvice) -> Void) {
         queue.async { [self] in
             if motion.isGyroAvailable {
                 motion.gyroUpdateInterval = 1.0 / 30
@@ -51,21 +56,33 @@ final class CoachingMeter: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
             var previous: Double?
             var stable = 0
             var lastHint = ""
-            func publish(_ text: String) {
-                guard text != lastHint else { return }
-                lastHint = text
-                onHint(text)
+            func publish(_ decision: AstraCoach.Decision) {
+                let message = decision.shortMessage
+                let target: CGPoint?
+                if decision.action == .frameThirds, let x = decision.target?.x, let y = decision.target?.y {
+                    target = CGPoint(x: x, y: y)
+                } else {
+                    target = nil
+                }
+                guard message != lastHint else { return }
+                lastHint = message
+                onHint(CoachingAdvice(message: message, target: target))
+            }
+            func clearHint() {
+                guard !lastHint.isEmpty else { return }
+                lastHint = ""
+                onHint(CoachingAdvice(message: "", target: nil))
             }
             sample = { luma, clipped, shake in
                 guard !device.isAdjustingExposure, !device.isAdjustingFocus else {
                     stable = 0
-                    publish("")
+                    clearHint()
                     return
                 }
                 stable = abs((previous ?? luma) - luma) < 0.04 ? stable + 1 : 1
                 previous = luma
                 guard stable >= 3 else {
-                    publish("")
+                    clearHint()
                     return
                 }
                 var scene = Self.scene(point: point, stable: stable)
@@ -84,7 +101,7 @@ final class CoachingMeter: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
                     )
                     if !biasLocked && !manual && abs(device.exposureTargetBias) <= 0.01 { scene.intent.light = .subject }
                 }
-                publish(Astra.decide(scene).shortMessage)
+                publish(Astra.decide(scene))
             }
             focus = sensor
             lens = device
@@ -186,48 +203,36 @@ struct CoachingOverlay: View {
         switch lesson {
         case .frame:
             if !hint.isEmpty { return hint }
-            if camera.focusPoint != nil { return "다른 곳을 탭하거나 다음 단계로 가세요." }
-            if camera.zoomFactor > 1 { return "확대한 화면에서 피사체를 탭해 보세요." }
-            return "피사체를 탭하고 점선 원에 맞춰 보세요."
-        case .iso: return "감도를 낮춰 사진의 노이즈를 줄여 보세요."
-        case .bias: return exposure.mode == "M" ? "ISO와 셔터를 유지하며 밝기를 보정해 보세요." : "밝기를 올려 어두운 부분을 살펴보세요."
-        case .aperture: return "가상 조리개 값을 낮춰 배경을 흐려 보세요."
-        case .shutter: return "빠른 셔터로 움직임을 멈춰 보세요."
+            if camera.focusPoint != nil { return "이 장면은 구도 이동을 권하지 않아요." }
+            if camera.zoomFactor > 1 { return "확대한 화면에서 피사체를 탭하면 구도를 살펴봐요." }
+            return "피사체를 탭하면 구도와 밝기를 살펴봐요."
+        case .iso:
+            if hint.hasPrefix("감도") { return hint }
+            return "ISO를 낮추면 노이즈가 줄고, 어두우면 셔터가 느려질 수 있어요."
+        case .bias:
+            if hint.hasPrefix("밝기") { return hint }
+            return exposure.mode == "M" ? "ISO와 셔터는 유지하고 사진 밝기만 보정해요." : "피사체가 어두울 때 자동 노출 여유를 확인해요."
+        case .aperture:
+            if hint.hasPrefix("조리개") || hint.hasPrefix("심도 효과") { return hint }
+            return "탭한 초점 주변에만 가상 흐림 효과를 적용해요."
+        case .shutter:
+            if hint.hasPrefix("셔터") { return hint }
+            return "자동 셔터는 움직임과 흔들림을 함께 고려해요."
         case .ready: return "구도와 밝기를 확인하고 촬영하세요."
         }
     }
 
     private func guide(in size: CGSize) -> (CGPoint, CGPoint)? {
-        guard lesson == .frame, size.width > 0, size.height > 0 else { return nil }
-        #if DEBUG && targetEnvironment(simulator)
-        if ProcessInfo.processInfo.arguments.contains("-noCoachAnalysis") { return nil }
-        #endif
-        let origin: CGPoint
-        if let point = camera.focusPoint {
-            guard !hint.isEmpty else { return nil }
-            origin = point
-        } else {
-            #if targetEnvironment(simulator)
-            // Match the café sample’s latte anchor after aspect-fill and zoom.
-            let image = Camera.sample.size
-            let scale = max(size.width / image.width, size.height / image.height) * camera.zoomFactor
-            origin = CGPoint(x: size.width / 2 + image.width * scale * 0.108,
-                             y: size.height / 2 + image.height * scale * 0.048)
-            guard CGRect(origin: .zero, size: size).contains(origin) else { return nil }
-            #else
-            // The center is an instructional starting point, not a detected subject.
-            origin = CGPoint(x: size.width / 2, y: size.height / 2)
-            #endif
-        }
-        let point = CGPoint(x: origin.x / size.width, y: origin.y / size.height)
-        let decision = Astra.decide(CoachingMeter.scene(point: point, stable: 3))
-        guard camera.focusPoint == nil || decision.shortMessage == hint,
-              let x = decision.target?.x, let y = decision.target?.y else { return nil }
-        return (origin, CGPoint(x: size.width * x, y: size.height * y))
+        guard lesson == .frame, size.width > 0, size.height > 0,
+              let origin = guideOrigin, !hint.isEmpty,
+              let target = guideTarget else { return nil }
+        return (origin, CGPoint(x: size.width * target.x, y: size.height * target.y))
     }
 
     @AppStorage("coachEnabled") private var enabled = true
     @State private var hint = ""
+    @State private var guideOrigin: CGPoint?
+    @State private var guideTarget: CGPoint?
     @State private var ticket = UUID()
 
     var body: some View {
@@ -306,7 +311,7 @@ struct CoachingOverlay: View {
                    alignment: selected == .iso || selected == .bias ? .bottomTrailing : .topTrailing)
             .onChange(of: selected) { control in if control != nil { page = .frame } }
             .onChange(of: camera.focusPoint) { point in
-                update(point: point, size: geometry.size)
+                if let point { update(point: point, size: geometry.size) }
             }
             .onChange(of: enabled) { _ in update(point: camera.focusPoint, size: geometry.size) }
             .onChange(of: camera.zoomFactor) { _ in clear() }
@@ -318,27 +323,36 @@ struct CoachingOverlay: View {
     private func clear() {
         ticket = UUID()
         hint = ""
+        guideOrigin = nil
+        guideTarget = nil
         camera.coaching.stop()
     }
 
     private func update(point: CGPoint?, size: CGSize) {
-        clear()
         guard enabled, let point, size.width > 0, size.height > 0 else { return }
+        clear()
+        guideOrigin = point
         let normalized = CGPoint(x: point.x / size.width, y: point.y / size.height)
         #if targetEnvironment(simulator)
         #if DEBUG
         guard !ProcessInfo.processInfo.arguments.contains("-noCoachAnalysis") else { return }
         #endif
-        hint = Astra.decide(CoachingMeter.scene(point: normalized, stable: 3)).shortMessage
+        let decision = Astra.decide(CoachingMeter.scene(point: normalized, stable: 3))
+        hint = decision.shortMessage
+        if decision.action == .frameThirds, let x = decision.target?.x, let y = decision.target?.y {
+            guideTarget = CGPoint(x: x, y: y)
+        }
         #else
         guard let layer = camera.previewLayer, let limits = camera.exposureCapabilities,
               let device = (layer.session?.inputs.first as? AVCaptureDeviceInput)?.device else { return }
         let sensor = layer.captureDevicePointConverted(fromLayerPoint: point)
         let current = ticket
         camera.coaching.start(point: normalized, sensor: sensor, device: device, limits: limits,
-                              biasLocked: exposure.bias != nil) { text in
+                              biasLocked: exposure.bias != nil) { advice in
             DispatchQueue.main.async {
-                if ticket == current && hint != text { hint = text }
+                guard ticket == current else { return }
+                hint = advice.message
+                guideTarget = advice.target
             }
         }
         #endif

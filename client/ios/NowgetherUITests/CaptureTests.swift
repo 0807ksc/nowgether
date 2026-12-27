@@ -12,11 +12,15 @@ final class CaptureTests: XCTestCase {
         let next = app.buttons["coach-next"]
         let stage = app.staticTexts["coach-stage"]
         let target = app.descendants(matching: .any)["coach-target"]
-        XCTAssertTrue(target.waitForExistence(timeout: 3))
+        XCTAssertFalse(target.exists, "Do not draw a fixed guide before a subject is selected")
         XCTAssertTrue(app.staticTexts["coach-instruction"].exists)
         app.otherElements["focus-preview"].tap()
         XCTAssertTrue(app.staticTexts["coach-hint"].waitForExistence(timeout: 2))
-        XCTAssertTrue(target.exists)
+        let currentHint = app.staticTexts["coach-hint"].label
+        let focusMarker = app.descendants(matching: .any)["focus-marker"]
+        XCTAssertTrue(target.waitForExistence(timeout: 2), "hint=\(currentHint), focus marker=\(focusMarker.exists)")
+        XCTAssertTrue(focusMarker.waitForNonExistence(timeout: 3))
+        XCTAssertTrue(target.exists, "The composition guide remains anchored after the focus marker fades")
         toggle.tap()
         XCTAssertFalse(target.exists)
         XCTAssertFalse(next.exists)
