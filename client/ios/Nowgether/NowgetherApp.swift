@@ -123,8 +123,7 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
     private var appliedZoom: CGFloat = 1
     private var pinchStartZoom: CGFloat?
 
-    @Published private(set) var depthCenter = UnitPoint.center
-    private var sensorCenter = CGPoint(x: 0.5, y: 0.5)
+    @Published private(set) var sensorCenter = CGPoint(x: 0.5, y: 0.5)
     weak var previewLayer: AVCaptureVideoPreviewLayer?
     @Published private(set) var focusPoint: CGPoint?
     @Published private(set) var focusUnavailable = false
@@ -135,7 +134,10 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
     func focus(at point: CGPoint, in size: CGSize) {
         guard state == .ready, !busy, size.width > 0, size.height > 0 else { return }
         #if targetEnvironment(simulator)
-        let sensor = CGPoint(x: point.x / size.width, y: point.y / size.height)
+        let image = Self.sample.size
+        let scale = max(size.width / image.width, size.height / image.height) * zoomFactor
+        let sensor = CGPoint(x: 0.5 + (point.x - size.width / 2) / (image.width * scale),
+                             y: 0.5 + (point.y - size.height / 2) / (image.height * scale))
         #else
         guard let layer = previewLayer, layer.bounds.contains(point) else { return }
         let sensor = layer.captureDevicePointConverted(fromLayerPoint: point)
@@ -151,7 +153,6 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
                 guard request == focusRequest, state == .ready else { return }
                 focusPending = false
                 if applied {
-                    depthCenter = UnitPoint(x: point.x / size.width, y: point.y / size.height)
                     sensorCenter = sensor
                 }
                 focusPoint = applied ? point : nil
@@ -521,7 +522,7 @@ struct Preview: UIViewRepresentable {
 
 // Coordinates refer to the encoded image before applying its EXIF orientation.
 // The radial effect is deliberately separate from the lens and its EXIF f-number.
-private struct CaptureEffects {
+private struct CaptureEffects: Equatable {
     let aperture: Double?
     let ev: Double
     let center: CGPoint
@@ -537,6 +538,21 @@ private struct CaptureEffects {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
               let raw = CIImage(data: data, options: [.applyOrientationProperty: false]),
               var metadata = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String: Any] else { return nil }
+        let result = NSMutableData()
+        guard let image = filtered(raw),
+              let destination = CGImageDestinationCreateWithData(result, "public.jpeg" as CFString, 1, nil)
+        else { return nil }
+        metadata[kCGImageDestinationLossyCompressionQuality as String] = 0.98
+        metadata[kCGImageDestinationEmbedThumbnail as String] = true
+        CGImageDestinationAddImage(destination, image, metadata as CFDictionary)
+        return CGImageDestinationFinalize(destination) ? result as Data : nil
+    }
+
+    var active: Bool { ev != 0 || (aperture ?? 16) < 16 }
+
+    // Preview and capture operate in the same unrotated sensor coordinate system.
+    func filtered(_ raw: CIImage) -> CGImage? {
+        let strength = aperture.map(Self.strength) ?? 0
         let bounds = raw.extent
         var output = raw
         if ev != 0 {
@@ -556,15 +572,62 @@ private struct CaptureEffects {
                 kCIInputBackgroundImageKey: output, kCIInputMaskImageKey: mask.cropped(to: bounds)
             ])
         }
-        let result = NSMutableData()
-        let colorSpace = raw.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!
-        guard let image = Self.context.createCGImage(output, from: bounds, format: .RGBA8, colorSpace: colorSpace),
-              let destination = CGImageDestinationCreateWithData(result, "public.jpeg" as CFString, 1, nil)
-        else { return nil }
-        metadata[kCGImageDestinationLossyCompressionQuality as String] = 0.98
-        metadata[kCGImageDestinationEmbedThumbnail as String] = true
-        CGImageDestinationAddImage(destination, image, metadata as CFDictionary)
-        return CGImageDestinationFinalize(destination) ? result as Data : nil
+        let colorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
+        return Self.context.createCGImage(output, from: bounds, format: .RGBA8, colorSpace: colorSpace)
+    }
+
+}
+
+private struct FilteredPreview: View {
+    let meter: CoachingMeter
+    let effects: CaptureEffects
+    let zoom: CGFloat
+    @State private var frame: UIImage?
+    @State private var generation = UUID()
+
+    var body: some View {
+        GeometryReader { geometry in
+            if effects.active, let frame {
+                Image(uiImage: frame)
+                    .resizable().scaledToFill()
+                    .frame(width: geometry.size.width, height: geometry.size.height)
+                    .scaleEffect(zoom)
+                    .clipped()
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .onAppear { update(effects) }
+        .onChange(of: effects) { update($0) }
+        .onDisappear { update(nil) }
+    }
+
+    private func update(_ next: CaptureEffects?) {
+        let ticket = UUID()
+        generation = ticket
+        guard let next, next.active else {
+            frame = nil
+            meter.setPreview(nil)
+            return
+        }
+        // Render at preview resolution. Discard queued frames after changes or dismissal.
+        func render(_ raw: CIImage, orientation: UIImage.Orientation) {
+            let scale = min(1, 1280 / max(raw.extent.width, raw.extent.height))
+            let small = raw.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+            guard let output = next.filtered(small) else { return }
+            DispatchQueue.main.async {
+                if generation == ticket { frame = UIImage(cgImage: output, scale: 1, orientation: orientation) }
+            }
+        }
+        #if targetEnvironment(simulator)
+        DispatchQueue.global(qos: .userInitiated).async {
+            if let raw = CIImage(image: Camera.sample) { render(raw, orientation: .up) }
+        }
+        #else
+        meter.setPreview { pixels in
+            render(CIImage(cvPixelBuffer: pixels), orientation: .right)
+        }
+        #endif
     }
 }
 
@@ -572,6 +635,14 @@ struct FocusPreview: View {
     @ObservedObject var camera: Camera
     let exposure: ExposureSettings
     @GestureState private var pinchScale: CGFloat?
+
+    private var previewScale: CGFloat {
+        #if targetEnvironment(simulator)
+        return camera.zoomFactor
+        #else
+        return 1 // The video output already includes optical and digital zoom.
+        #endif
+    }
 
     var body: some View {
         let zoomLabel = "\(Double(camera.zoomFactor).formatted(.number.precision(.fractionLength(0...1))))×"
@@ -587,21 +658,10 @@ struct FocusPreview: View {
                 #else
                 Preview(camera: camera)
                 #endif
-                if exposure.digitalEV != 0 {
-                    let ev = exposure.digitalEV
-                    (ev > 0 ? Color.white : Color.black)
-                        .opacity(1 - exp2(-abs(ev) / 2.2))
-                        .allowsHitTesting(false)
-                }
-                if let aperture = exposure.virtualAperture {
-                    let radius = min(geometry.size.width, geometry.size.height)
-                    Rectangle()
-                        .fill(.ultraThinMaterial)
-                        .opacity(CaptureEffects.strength(aperture))
-                        .mask(RadialGradient(colors: [.clear, .black], center: camera.depthCenter,
-                                             startRadius: radius * 0.12, endRadius: radius * 0.48))
-                        .allowsHitTesting(false)
-                }
+                FilteredPreview(meter: camera.coaching,
+                                effects: CaptureEffects(aperture: exposure.virtualAperture,
+                                                        ev: exposure.digitalEV, center: camera.sensorCenter),
+                                zoom: previewScale)
                 #if targetEnvironment(simulator)
                 Text("시뮬레이터 · 샘플 촬영")
                     .font(.caption2.weight(.medium))
