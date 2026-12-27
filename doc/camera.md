@@ -27,8 +27,8 @@
 | 두 손가락 줌 | 가능 | 핀치 시작 시 배율에 손가락 사이 거리의 변화율을 곱한다. 현재 세션의 [허용 줌 범위](https://developer.apple.com/documentation/avfoundation/avcapturedevice/minavailablevideozoomfactor)로 제한하고 `videoZoomFactor`에 적용한다. iOS 촬영 화면은 1배로 열리고 현재 적용 배율을 표시한다. 배율을 누르면 1배로 돌아간다. 시뮬레이터 샘플 미리보기는 1–5배 범위로 조작을 확인한다. 깊이 출력을 켜면 사용 가능한 범위가 달라질 수 있다. |
 | 탭 초점 | 지원 렌즈에서 가능 | [프리뷰 좌표 변환](https://developer.apple.com/documentation/avfoundation/avcapturevideopreviewlayer/capturedevicepointconverted%28fromlayerpoint%3A%29) 후 초점 지점 지원 여부와 초점 모드를 확인한다. 전면 반전과 회전을 검증한다. 탭이 직접 설정한 ISO와 밝기를 바꾸지 않게 측광과 분리한다. |
 | ISO·셔터·조리개 | 기기와 OS별 조합 검사 필요 | [Apple 우선 설정 API](https://developer.apple.com/documentation/avfoundation/avcapturedevice/setexposuremodecustom%28lensaperture%3Aduration%3Aiso%3Acompletionhandler%3A%29?language=objc)는 일부만 고정하고 나머지를 자동으로 유지할 수 있다. OS 가용성, 활성 포맷의 각 범위와 `supportsExposureModeCustomWithLensAperture:duration:ISO:`를 먼저 검사한다. |
-| 밝기 | 자동 노출 목표 보정 | [노출 보정 동작](https://developer.apple.com/documentation/avfoundation/avcapturedevice/exposuretargetbias?language=objc)을 참고한다. 모두 고정 시 측광 차이만 알려준다. |
-| 가상 조리개 | 광학 조절 미지원 기기의 대안 | [깊이 출력](https://developer.apple.com/documentation/avfoundation/avcapturephotooutput/isdepthdatadeliverysupported) 또는 신뢰 가능한 분할을 사용해 심도 효과로 표시한다. 이 효과를 렌즈의 물리 노출 계산에는 넣지 않는다. 분리 실패 시 원본을 유지한다. |
+| 밝기 | 자동 노출 목표 보정 | [노출 보정 동작](https://developer.apple.com/documentation/avfoundation/avcapturedevice/exposuretargetbias?language=objc)을 참고한다. iOS에서 ISO와 셔터를 모두 고정하면 밝기를 디지털로 보정한다. |
+| 가상 조리개 | 광학 조절 미지원 기기의 대안 | 첫 빌드는 선택한 초점을 중심으로 반경에 따라 흐림을 적용한다. 거리를 측정하거나 인물 윤곽을 분리하지 않는다. 광학 조리개 값은 EXIF에 유지하고 효과 값은 별도로 기록한다. 미리보기는 근사치이므로 저장 결과와 대조한다. |
 
 ### 호환성 처리 순서
 
@@ -59,7 +59,7 @@
 ### iOS 촬영 화면 검수
 
 - 기기에서 카메라 접근을 허용한 뒤 다시 실행하면 미리보기를 바로 연다. 최초 요청과 권한 거절 상태는 각각 안내한다.
-- 시뮬레이터는 카페 사진으로 촬영 흐름을 검수한다. 센서 노출이나 심도 변화를 재현하지 않는다. 실제 카메라는 지원 범위 안에서만 값을 선택하고 고정 조리개는 조절 버튼으로 표시하지 않는다.
+- 시뮬레이터는 카페 사진으로 촬영 흐름을 검수한다. 시뮬레이터의 밝기와 흐림은 모의 효과다. 실기기에서 ISO·셔터는 렌즈 지원 범위만 사용하며 가상 조리개는 별도 효과로 표시한다.
 - ISO와 밝기는 상단 세로 눈금, 셔터는 하단 가로 눈금으로 전환한다. 조작 전후 미리보기와 촬영 버튼 위치가 유지돼야 한다. 개별 자동은 눈금 아래, 전체 자동은 촬영 버튼 오른쪽이다.
 - 코칭을 끄면 격자와 안내가 함께 사라진다. 왼쪽 최근 사진으로 보관함을 열어 비교·삭제하고 돌아온다. 웹의 단계별 시연과 사진 밀기는 실기기 카메라에 적용하지 않는다.
 

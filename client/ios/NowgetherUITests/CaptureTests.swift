@@ -359,3 +359,42 @@ extension CaptureTests {
         #endif
     }
 }
+
+extension CaptureTests {
+    func testVirtualApertureComparisonAndReset() throws {
+        #if targetEnvironment(simulator)
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launch()
+        let album = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '보관함 '")).firstMatch
+        XCTAssertTrue(album.waitForExistence(timeout: 10))
+        let count = try XCTUnwrap(Int(album.label.split(separator: " ").last.map(String.init) ?? ""))
+        app.buttons["카메라 열기"].tap()
+        app.buttons["촬영"].tap()
+        XCTAssertTrue(app.buttons["보관함 \(count + 1)"].waitForExistence(timeout: 10))
+        let aperture = app.buttons["exposure-aperture"]
+        XCTAssertTrue(aperture.label.contains("AUTO"))
+        let preview = app.otherElements["focus-preview"]
+        preview.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.4)).tap()
+        aperture.tap()
+        app.buttons["ƒ4.0"].tap()
+        XCTAssertTrue(aperture.label.contains("ƒ4.0"))
+        app.buttons["자동"].tap()
+        XCTAssertTrue(aperture.label.contains("AUTO"))
+        app.buttons["ƒ4.0"].tap()
+        aperture.tap()
+        app.buttons["촬영"].tap()
+        let saved = app.buttons["보관함 \(count + 2)"]
+        XCTAssertTrue(saved.waitForExistence(timeout: 12))
+        app.buttons["전체 자동"].tap()
+        XCTAssertTrue(aperture.label.contains("AUTO"))
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(saved.waitForExistence(timeout: 10))
+        saved.tap()
+        app.buttons["최근 두 장 비교"].tap()
+        XCTAssertTrue(app.staticTexts["가상 ƒ4.0"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts.matching(identifier: "가상 ƒ4.0").count, 1)
+        #endif
+    }
+}

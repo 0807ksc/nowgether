@@ -1,6 +1,7 @@
 import SwiftUI
 import AVFoundation
 import ImageIO
+import CoreImage
 
 @main
 struct NowgetherApp: App {
@@ -17,12 +18,14 @@ struct Shot: Codable, Identifiable {
     let iso: Double?
     let exposureSeconds: Double?
     let zoom: Double?
+    let virtualAperture: Double?
 
-    init(date: Date, zoom: Double?, data: Data) {
+    init(date: Date, zoom: Double?, data: Data, virtualAperture: Double?) {
         id = UUID()
         self.date = date
         fileName = "photo.jpg"
         self.zoom = zoom
+        self.virtualAperture = virtualAperture
         let source = CGImageSourceCreateWithData(data as CFData, nil)
         let properties = source.flatMap { CGImageSourceCopyPropertiesAtIndex($0, 0, nil) as? [String: Any] }
         let exif = properties?[kCGImagePropertyExifDictionary as String] as? [String: Any]
@@ -67,13 +70,13 @@ enum Library {
         return (shots, damaged)
     }
 
-    static func save(_ data: Data, date: Date, zoom: Double?) throws -> Shot {
+    static func save(_ data: Data, date: Date, zoom: Double?, virtualAperture: Double?) throws -> Shot {
         var directory = root
         try manager.createDirectory(at: directory, withIntermediateDirectories: true)
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
         try directory.setResourceValues(values)
-        let shot = Shot(date: date, zoom: zoom, data: data)
+        let shot = Shot(date: date, zoom: zoom, data: data, virtualAperture: virtualAperture)
         let temp = root.appendingPathComponent(".pending-" + shot.id.uuidString)
         try manager.createDirectory(at: temp, withIntermediateDirectories: false)
         defer { try? manager.removeItem(at: temp) }
@@ -120,6 +123,8 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
     private var appliedZoom: CGFloat = 1
     private var pinchStartZoom: CGFloat?
 
+    @Published private(set) var depthCenter = UnitPoint.center
+    private var sensorCenter = CGPoint(x: 0.5, y: 0.5)
     weak var previewLayer: AVCaptureVideoPreviewLayer?
     @Published private(set) var focusPoint: CGPoint?
     @Published private(set) var focusUnavailable = false
@@ -145,6 +150,10 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
             DispatchQueue.main.async { [self] in
                 guard request == focusRequest, state == .ready else { return }
                 focusPending = false
+                if applied {
+                    depthCenter = UnitPoint(x: point.x / size.width, y: point.y / size.height)
+                    sensorCenter = sensor
+                }
                 focusPoint = applied ? point : nil
                 focusUnavailable = !applied
                 let restore = DispatchWorkItem { [weak self] in
@@ -368,6 +377,7 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
         let id: Int64
         let date: Date
         let zoom: Double?
+        let effects: CaptureEffects
         var data: Data?
     }
     private var pending: PendingCapture?
@@ -386,10 +396,11 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
         busy = true
         exposureNotice = nil
         let date = Date()
+        let effects = CaptureEffects(aperture: exposure.virtualAperture, ev: exposure.digitalEV, center: sensorCenter)
         #if targetEnvironment(simulator)
         queue.async { [self] in
             let sample = Self.sample.jpegData(compressionQuality: 0.9)
-            var capture = PendingCapture(id: 0, date: date, zoom: nil, data: sample)
+            var capture = PendingCapture(id: 0, date: date, zoom: Double(appliedZoom), effects: effects, data: sample)
             #if DEBUG
             if failNextSave {
                 failNextSave = false
@@ -419,7 +430,7 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
                     }
                     self.waitingForExposure = nil
                     self.captureExposure = exposure
-                    self.pending = PendingCapture(id: id, date: date, zoom: Double(lens.videoZoomFactor))
+                    self.pending = PendingCapture(id: id, date: date, zoom: Double(lens.videoZoomFactor), effects: effects)
                     self.output.capturePhoto(with: settings, delegate: self)
                 })
             }
@@ -461,8 +472,9 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
 
     private func finish(_ capture: PendingCapture?) {
         var saved: Shot?
-        if let capture, let data = capture.data {
-            saved = try? Library.save(data, date: capture.date, zoom: capture.zoom)
+        if let capture, let data = capture.data, let result = capture.effects.render(data) {
+            saved = try? Library.save(result, date: capture.date, zoom: capture.zoom,
+                                      virtualAperture: capture.effects.aperture)
         }
         let request = captureExposure
         captureExposure = nil
@@ -507,8 +519,58 @@ struct Preview: UIViewRepresentable {
     func updateUIView(_ view: Surface, context: Context) {}
 }
 
+// Coordinates refer to the encoded image before applying its EXIF orientation.
+// The radial effect is deliberately separate from the lens and its EXIF f-number.
+private struct CaptureEffects {
+    let aperture: Double?
+    let ev: Double
+    let center: CGPoint
+    private static let context = CIContext(options: [.cacheIntermediates: false])
+
+    static func strength(_ aperture: Double) -> Double {
+        min(1, max(0, log2(16 / aperture) / log2(16 / 1.8)))
+    }
+
+    func render(_ data: Data) -> Data? {
+        let strength = aperture.map(Self.strength) ?? 0
+        guard strength > 0 || ev != 0 else { return data }
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let raw = CIImage(data: data, options: [.applyOrientationProperty: false]),
+              var metadata = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String: Any] else { return nil }
+        let bounds = raw.extent
+        var output = raw
+        if ev != 0 {
+            output = output.applyingFilter("CIExposureAdjust", parameters: [kCIInputEVKey: ev])
+        }
+        if strength > 0 {
+            let size = min(bounds.width, bounds.height)
+            let focus = CIVector(x: center.x * bounds.width, y: (1 - center.y) * bounds.height)
+            guard let mask = CIFilter(name: "CIRadialGradient", parameters: [
+                "inputCenter": focus, "inputRadius0": size * 0.12, "inputRadius1": size * 0.48,
+                "inputColor0": CIColor.black, "inputColor1": CIColor.white
+            ])?.outputImage else { return nil }
+            let blurred = output.clampedToExtent()
+                .applyingGaussianBlur(sigma: size * 0.016 * strength)
+                .cropped(to: bounds)
+            output = blurred.applyingFilter("CIBlendWithMask", parameters: [
+                kCIInputBackgroundImageKey: output, kCIInputMaskImageKey: mask.cropped(to: bounds)
+            ])
+        }
+        let result = NSMutableData()
+        let colorSpace = raw.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!
+        guard let image = Self.context.createCGImage(output, from: bounds, format: .RGBA8, colorSpace: colorSpace),
+              let destination = CGImageDestinationCreateWithData(result, "public.jpeg" as CFString, 1, nil)
+        else { return nil }
+        metadata[kCGImageDestinationLossyCompressionQuality as String] = 0.98
+        metadata[kCGImageDestinationEmbedThumbnail as String] = true
+        CGImageDestinationAddImage(destination, image, metadata as CFDictionary)
+        return CGImageDestinationFinalize(destination) ? result as Data : nil
+    }
+}
+
 struct FocusPreview: View {
     @ObservedObject var camera: Camera
+    let exposure: ExposureSettings
     @GestureState private var pinchScale: CGFloat?
 
     var body: some View {
@@ -522,13 +584,30 @@ struct FocusPreview: View {
                     .frame(width: geometry.size.width, height: geometry.size.height)
                     .scaleEffect(camera.zoomFactor)
                     .clipped()
+                #else
+                Preview(camera: camera)
+                #endif
+                if exposure.digitalEV != 0 {
+                    let ev = exposure.digitalEV
+                    (ev > 0 ? Color.white : Color.black)
+                        .opacity(1 - exp2(-abs(ev) / 2.2))
+                        .allowsHitTesting(false)
+                }
+                if let aperture = exposure.virtualAperture {
+                    let radius = min(geometry.size.width, geometry.size.height)
+                    Rectangle()
+                        .fill(.ultraThinMaterial)
+                        .opacity(CaptureEffects.strength(aperture))
+                        .mask(RadialGradient(colors: [.clear, .black], center: camera.depthCenter,
+                                             startRadius: radius * 0.12, endRadius: radius * 0.48))
+                        .allowsHitTesting(false)
+                }
+                #if targetEnvironment(simulator)
                 Text("시뮬레이터 · 샘플 촬영")
                     .font(.caption2.weight(.medium))
                     .padding(7).background(.black.opacity(0.56), in: Capsule())
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
                     .padding(12).allowsHitTesting(false)
-                #else
-                Preview(camera: camera)
                 #endif
                 if let point = camera.focusPoint {
                     RoundedRectangle(cornerRadius: 8)
@@ -602,6 +681,9 @@ private struct RecentComparison: View {
                 .foregroundStyle(.secondary)
             Text("ISO " + (shot.iso?.formatted() ?? "—"))
             Text("셔터 " + shutterLabel(shot.exposureSeconds))
+            if let aperture = shot.virtualAperture {
+                Text("가상 " + ExposureControl.aperture.label(aperture))
+            }
             Text("배율 " + (shot.zoom.map { $0.formatted(.number.precision(.fractionLength(0...2))) + "×" } ?? "—"))
         }
         .font(.caption.monospacedDigit())
@@ -665,7 +747,8 @@ struct CameraScreen: View {
     private var instruction: String {
         switch selectedControl {
         case .iso: return "위아래로 밀어 감도를 조절하세요"
-        case .bias: return exposure.mode == "M" ? "밝기 반영은 ISO 또는 셔터를 자동으로" : "위아래로 밀어 밝기를 조절하세요"
+        case .bias: return exposure.mode == "M" ? "ISO·셔터 유지 · 사진 밝기 보정" : "위아래로 밀어 밝기를 조절하세요"
+        case .aperture: return "숫자가 작을수록 초점 주변 배경이 흐려져요"
         case .shutter: return "눈금을 좌우로 밀거나 셔터 속도를 누르세요"
         case nil: return "피사체를 탭해 초점 잡기  ·  두 손가락으로 확대"
         }
@@ -705,10 +788,10 @@ struct CameraScreen: View {
                 case .starting: ProgressView()
                 case .interrupted: Text("카메라 사용이 잠시 중단됐어요.")
                 case .ready:
-                    FocusPreview(camera: camera)
+                    FocusPreview(camera: camera, exposure: exposure)
                         .overlay(alignment: .top) { CoachingOverlay(camera: camera, exposure: exposure, adjusting: selectedControl != nil) }
                         .clipShape(RoundedRectangle(cornerRadius: 18))
-                        .overlay(alignment: selectedControl == .shutter ? .bottom : .top) {
+                        .overlay(alignment: selectedControl == .shutter || selectedControl == .aperture ? .bottom : .top) {
                             if let limits = camera.exposureCapabilities, let control = selectedControl {
                                 let values = control.values(in: limits)
                                 if !values.isEmpty {
@@ -719,7 +802,7 @@ struct CameraScreen: View {
                                             .font(.subheadline.bold()).frame(minWidth: 72, minHeight: 44)
                                             .foregroundStyle(.mint)
                                     }
-                                    .frame(width: control == .shutter ? nil : 108)
+                                    .frame(width: control == .shutter || control == .aperture ? nil : 108)
                                     .padding(.vertical, 6)
                                     .background(.black.opacity(0.76), in: RoundedRectangle(cornerRadius: 18))
                                     .frame(maxWidth: .infinity, alignment: control == .iso ? .leading : control == .bias ? .trailing : .center)
@@ -923,10 +1006,7 @@ private struct ExposurePanel: View {
                     .frame(width: 78).accessibilityIdentifier("exposureMode")
                 control(.bias)
             } else {
-                VStack(spacing: 2) {
-                    Text("조리개").font(.caption)
-                    Text("고정").font(.headline)
-                }.foregroundStyle(.secondary).frame(maxWidth: .infinity)
+                control(.aperture)
                 control(.shutter)
             }
         }
@@ -961,13 +1041,13 @@ private struct ExposureScale: View {
     @State private var start: Int?
 
     private var index: Int {
-        let value = settings[control] ?? (control == .iso ? 100 : control == .bias ? 0 : 1 / 60.0)
+        let value = settings[control] ?? (control == .iso ? 100 : control == .bias ? 0 : control == .aperture ? 4 : 1 / 60.0)
         return values.indices.min { abs(values[$0] - value) < abs(values[$1] - value) } ?? 0
     }
 
     var body: some View {
         let center = index
-        let vertical = control != .shutter
+        let vertical = control != .shutter && control != .aperture
         ZStack {
             ForEach(values.indices, id: \.self) { i in
                 let major = vertical || (i - center).isMultiple(of: 3)
@@ -979,7 +1059,7 @@ private struct ExposureScale: View {
                     }
                 }
                 .frame(height: vertical ? 40 : 58, alignment: .top)
-                .foregroundStyle(i == center ? (vertical ? Color.mint : Color(red: 0.79, green: 0.71, blue: 1)) : .white)
+                .foregroundStyle(i == center ? (control != .shutter ? Color.mint : Color(red: 0.79, green: 0.71, blue: 1)) : .white)
                 .offset(x: vertical ? 0 : CGFloat(i - center) * 24,
                         y: vertical ? CGFloat(center - i) * 42 : 0)
                 .accessibilityHidden(vertical && abs(i - center) > 1)
