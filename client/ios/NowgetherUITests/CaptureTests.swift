@@ -23,8 +23,16 @@ final class CaptureTests: XCTestCase {
         XCTAssertTrue(target.waitForExistence(timeout: 2), "hint=\(currentHint), focus marker=\(focusMarker.exists)")
         XCTAssertTrue(focusMarker.waitForNonExistence(timeout: 3))
         XCTAssertTrue(target.exists, "The composition guide remains anchored after the focus marker fades")
-        app.otherElements["focus-preview"].coordinate(withNormalizedOffset: CGVector(dx: 0.72, dy: 0.28)).tap()
+        let preview = app.otherElements["focus-preview"]
+        let previewFrame = preview.frame
+        let oldAnchor = subjectAnchor.frame
+        preview.coordinate(withNormalizedOffset: CGVector(dx: 0.72, dy: 0.28)).tap()
         XCTAssertTrue(subjectAnchor.exists, "Retapping can relocate the composition anchor")
+        let newAnchor = subjectAnchor.frame
+        XCTAssertGreaterThan(hypot(newAnchor.midX - oldAnchor.midX, newAnchor.midY - oldAnchor.midY), 40,
+                             "Retapping must move the visible anchor to the new focus location")
+        XCTAssertEqual(newAnchor.midX, previewFrame.minX + previewFrame.width * 0.72, accuracy: 24)
+        XCTAssertEqual(newAnchor.midY, previewFrame.minY + previewFrame.height * 0.28, accuracy: 24)
         toggle.tap()
         XCTAssertFalse(target.exists)
         XCTAssertFalse(next.exists)
