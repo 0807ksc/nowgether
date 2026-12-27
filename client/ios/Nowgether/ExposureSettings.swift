@@ -43,6 +43,23 @@ enum ExposureControl: CaseIterable {
     }
 }
 
+
+struct MeteredExposure: Equatable {
+    var iso: Double
+    var seconds: Double
+    var bias: Double
+
+    func value(for control: ExposureControl) -> Double {
+        switch control {
+        case .iso: return iso
+        case .shutter: return seconds
+        case .bias: return bias
+        // AUTO disables the simulated depth effect, equivalent to its zero-strength end.
+        case .aperture: return 16
+        }
+    }
+}
+
 struct ExposureSettings: Equatable {
     var iso: Double?
     var seconds: Double?
