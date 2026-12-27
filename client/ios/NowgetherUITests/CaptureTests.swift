@@ -367,6 +367,12 @@ extension CaptureTests {
         openCameraIfNeeded(app)
         let mode = app.staticTexts["exposureMode"]
         let preview = app.otherElements["focus-preview"]
+        XCTAssertLessThan(app.buttons["exposure-aperture"].frame.midX, app.buttons["exposure-iso"].frame.midX)
+        XCTAssertLessThan(app.buttons["exposure-iso"].frame.midX, app.buttons["exposure-shutter"].frame.midX)
+        mode.swipeLeft()
+        XCTAssertEqual(mode.label, "S")
+        mode.swipeRight()
+        XCTAssertEqual(mode.label, "AUTO")
         let initial = preview.frame
         let shutter = app.buttons["촬영"].frame
         app.buttons["exposure-shutter"].tap()
@@ -441,7 +447,6 @@ extension CaptureTests {
 
         let cases: [(String, String, String)] = [
             ("iso", "320", "AUTO 기준 320"),
-            ("bias", "+0.7", "AUTO 기준 +0.7"),
             ("aperture", "ƒ16.0", "AUTO 기준 ƒ16.0"),
             ("shutter", "1/125", "AUTO 기준 1/125")
         ]
@@ -645,11 +650,12 @@ extension CaptureTests {
         waitForPatch { detail, _ in detail < base.detail * 0.8 }
         app.buttons["전체 자동"].tap()
         waitForPatch { detail, _ in abs(detail - base.detail) < base.detail * 0.05 }
-        let bias = app.buttons["exposure-bias"]
-        bias.tap()
-        app.buttons["+0.1"].tap()
-        XCTAssertTrue(bias.label.contains("+0.1"), bias.label)
-        bias.tap()
+        XCTAssertFalse(app.buttons["exposure-bias"].exists)
+        app.otherElements["focus-preview"].tap()
+        let sun = app.descendants(matching: .any)["focus-brightness"]
+        XCTAssertTrue(sun.waitForExistence(timeout: 3))
+        sun.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
+            .press(forDuration: 0.08, thenDragTo: sun.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.32)))
         waitForPatch { _, brightness in brightness > base.brightness * 1.01 }
     }
 }
