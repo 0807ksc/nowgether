@@ -576,6 +576,14 @@ extension CaptureTests {
         fStop.tap()
         waitForPosition(of: fStop, coordinate: \.midX, near: arcCenter)
         XCTAssertEqual(aperture.value as? String, "ƒ5.6")
+        let start = aperture.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.45))
+        let end = aperture.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.45))
+        start.press(forDuration: 0.08, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
+        let held = aperture.value as? String
+        XCTAssertNotEqual(held, "ƒ5.6")
+        app.buttons["exposure-aperture"].tap()
+        app.buttons["exposure-aperture"].tap()
+        XCTAssertEqual(aperture.value as? String, held)
         app.buttons["전체 자동"].tap()
         XCTAssertFalse(aperture.exists)
     }

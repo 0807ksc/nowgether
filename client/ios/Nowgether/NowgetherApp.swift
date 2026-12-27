@@ -1218,9 +1218,9 @@ private struct ExposureScale: View {
             .frame(width: size.width, height: size.height)
             .clipped()
             .contentShape(Rectangle())
-            .simultaneousGesture(DragGesture(minimumDistance: 6)
+            .highPriorityGesture(DragGesture(minimumDistance: 6)
                 .onChanged { drag in dragChanged(drag, width: size.width) }
-                .onEnded { drag in dragEnded(drag, width: size.width) })
+                .onEnded { _ in dragEnded() })
         }
         .frame(width: vertical ? 108 : nil, height: vertical ? 132 : 100)
         .frame(maxWidth: .infinity)
@@ -1330,27 +1330,23 @@ private struct ExposureScale: View {
         select(Int(current.rounded()))
     }
 
-    private func dragEnded(_ drag: DragGesture.Value, width: CGFloat) {
-        guard let origin = dragOrigin else { return }
+    private func dragEnded() {
+        guard dragOrigin != nil, let current = position else { return }
         dragOrigin = nil
-        let current = bounded(origin + travel(drag.translation, width: width))
-        // Settle at the position under the user's finger. Velocity prediction made
-        // the selected value jump after release, which felt like the wheel skipped.
-        let target = Int(current.rounded())
-        settle(from: current, to: target, followsSelection: true)
+        // The last displayed selection is authoritative. Only animate the marks.
+        settle(from: current, to: index)
     }
 
     private func choose(_ target: Int) {
         let current = position ?? Double(index)
         select(target)
-        settle(from: current, to: target, followsSelection: false)
+        settle(from: current, to: target)
     }
 
-    private func settle(from start: Double, to target: Int, followsSelection: Bool) {
+    private func settle(from start: Double, to target: Int) {
         settling?.cancel()
         let distance = Double(target) - start
         if reduceMotion || abs(distance) < 0.01 {
-            if followsSelection { select(target) }
             position = nil
             return
         }
@@ -1362,7 +1358,6 @@ private struct ExposureScale: View {
             while !Task.isCancelled {
                 let elapsed = ProcessInfo.processInfo.systemUptime - started
                 if elapsed >= duration {
-                    if followsSelection { select(target) }
                     position = nil
                     settling = nil
                     return
@@ -1370,7 +1365,6 @@ private struct ExposureScale: View {
                 let progress = 1 - pow(1 - elapsed / duration, 3)
                 let current = start + distance * progress
                 position = current
-                if followsSelection { select(Int(current.rounded())) }
                 try? await Task.sleep(for: .milliseconds(16))
             }
         }
