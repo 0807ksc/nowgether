@@ -501,3 +501,61 @@ extension CaptureTests {
         XCTAssertEqual(XCTWaiter.wait(for: [expectation], timeout: 4), .completed)
     }
 }
+
+#if targetEnvironment(simulator)
+extension CaptureTests {
+    func testPreviewPixelsReflectApertureAndBrightness() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launch()
+        app.buttons["카메라 열기"].tap()
+        let toggle = app.buttons["coach-toggle"]
+        let restore = toggle.value as? String == "켜짐"
+        if restore { toggle.tap() }
+        defer { if restore && toggle.exists { toggle.tap() } }
+        let preview = app.otherElements["focus-preview"]
+
+        // Measure the same patch of the café, away from the focus point and controls.
+        func patch() throws -> (detail: Double, brightness: Double) {
+            let frame = try XCTUnwrap(preview.screenshot().image.cgImage)
+            let w = CGFloat(frame.width), h = CGFloat(frame.height)
+            let crop = try XCTUnwrap(frame.cropping(to: CGRect(x: w * 0.04, y: h * 0.17,
+                                                                width: w * 0.19, height: h * 0.24)))
+            let ctx = try XCTUnwrap(CGContext(data: nil, width: 128, height: 128, bitsPerComponent: 8,
+                                               bytesPerRow: 128, space: CGColorSpaceCreateDeviceGray(),
+                                               bitmapInfo: CGImageAlphaInfo.none.rawValue))
+            ctx.draw(crop, in: CGRect(x: 0, y: 0, width: 128, height: 128))
+            let pixels = try XCTUnwrap(ctx.data).assumingMemoryBound(to: UInt8.self)
+            var detail = 0, sum = 0
+            for i in 0..<(128 * 128) {
+                sum += Int(pixels[i])
+                if i % 128 > 0 { detail += abs(Int(pixels[i]) - Int(pixels[i - 1])) }
+            }
+            return (Double(detail), Double(sum))
+        }
+
+        let base = try patch()
+        let aperture = app.buttons["exposure-aperture"]
+        aperture.tap()
+        app.buttons["ƒ4.0"].tap()
+        aperture.tap()
+        func waitForPatch(_ check: @escaping (Double, Double) -> Bool) {
+            let changed = NSPredicate { _, _ in
+                guard let current = try? patch() else { return false }
+                return check(current.detail, current.brightness)
+            }
+            let sample = XCTNSPredicateExpectation(predicate: changed, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [sample], timeout: 6), .completed)
+        }
+        waitForPatch { detail, _ in detail < base.detail * 0.8 }
+        app.buttons["전체 자동"].tap()
+        waitForPatch { detail, _ in abs(detail - base.detail) < base.detail * 0.05 }
+        let bias = app.buttons["exposure-bias"]
+        bias.tap()
+        app.buttons["+0.1"].tap()
+        XCTAssertTrue(bias.label.contains("+0.1"), bias.label)
+        bias.tap()
+        waitForPatch { _, brightness in brightness > base.brightness * 1.01 }
+    }
+}
+#endif

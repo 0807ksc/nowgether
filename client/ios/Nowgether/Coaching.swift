@@ -3,12 +3,22 @@ import AVFoundation
 import CoreMotion
 import SwiftUI
 
-/// The camera queue installs this output once. Frame sampling only runs during a focus tap.
+/// The camera queue installs this output once. Coaching and preview share the camera output but have independent lifetimes.
 final class CoachingMeter: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     private let output = AVCaptureVideoDataOutput()
     private let motion = CMMotionManager()
     private let queue = DispatchQueue(label: "nowgether.meter", qos: .utility)
     private var sample: ((Double, Double, Double?) -> Void)?
+
+    private var preview: ((CVPixelBuffer) -> Void)?
+    private var lastPreviewTime = 0.0
+
+    func setPreview(_ handler: ((CVPixelBuffer) -> Void)?) {
+        queue.async { [self] in
+            preview = handler
+            lastPreviewTime = 0
+        }
+    }
 
     func install(on session: AVCaptureSession) {
         guard session.canAddOutput(output) else { return }
@@ -94,7 +104,15 @@ final class CoachingMeter: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     }
 
     func captureOutput(_ output: AVCaptureOutput, didOutput buffer: CMSampleBuffer, from connection: AVCaptureConnection) {
-        guard let sample, let lens, let pixels = CMSampleBufferGetImageBuffer(buffer),
+        guard let pixels = CMSampleBufferGetImageBuffer(buffer) else { return }
+        if let preview {
+            let time = ProcessInfo.processInfo.systemUptime
+            if time - lastPreviewTime >= 1.0 / 24 {
+                lastPreviewTime = time
+                preview(pixels)
+            }
+        }
+        guard let sample, let lens,
               CVPixelBufferLockBaseAddress(pixels, .readOnly) == kCVReturnSuccess else { return }
         defer { CVPixelBufferUnlockBaseAddress(pixels, .readOnly) }
         guard let address = CVPixelBufferGetBaseAddressOfPlane(pixels, 0) else { return }
