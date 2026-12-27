@@ -6,7 +6,7 @@
 
 [담당별 스프린트와 공개 일정](release-plan.md) · [1차 베타 PoC](../poc/index.html?scene=beta)
 
-[기획](project-context.md) · [화면별 검수 기준](storyboard.md) · [기술 가이드](architecture.md) · [DB 초안](database-design.md)
+[기획](project-context.md) · [화면별 검수 기준](storyboard.md) · [기술 가이드](architecture.md) · [개인정보·오프라인 동작](ios-privacy.md) · [DB 초안](database-design.md)
 
 ## 지금 할 일
 

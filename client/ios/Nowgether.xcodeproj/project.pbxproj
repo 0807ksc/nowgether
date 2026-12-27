@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 				B0A66A0017A11E0000000001 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B0A66A0017A11E0000000002 /* Assets.xcassets */; };
+				B0A67A0017A11E0000000001 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = B0A67A0017A11E0000000002 /* PrivacyInfo.xcprivacy */; };
 		E039A00CE04C101FFEB12942 /* AstraCoach in Frameworks */ = {isa = PBXBuildFile; productRef = D039A00CE04C101FFEB12942 /* AstraCoach */; };
 		836C5167B2B336792388099E /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 49E6307FBA958628F3181328 /* Foundation.framework */; };
 		BDC6591BFBBFA3F9B25A4E02 /* CaptureTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F318188CBF72E7CA77DB235D /* CaptureTests.swift */; };
@@ -33,6 +34,7 @@
 
 /* Begin PBXFileReference section */
 				B0A66A0017A11E0000000002 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+				B0A67A0017A11E0000000002 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		1DCFBD53CE69C6CC835E606F /* NowgetherUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = NowgetherUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		30A9B7B374F86A32A7CB99F1 /* Nowgether.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Nowgether.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		31310C00638897DAC538F6A1 /* NowgetherApp.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = NowgetherApp.swift; sourceTree = "<group>"; };
@@ -72,6 +74,7 @@
 				31310C00638897DAC538F6A1 /* NowgetherApp.swift */,
 				A039A00CE04C101FFEB12942 /* Coaching.swift */,
 				B0A66A0017A11E0000000002 /* Assets.xcassets */,
+				B0A67A0017A11E0000000002 /* PrivacyInfo.xcprivacy */,
 				A0C012DB420409DAAF000001 /* ExposureCapabilities.swift */,
 				C0C012DB420409DAAF000001 /* ExposureSettings.swift */,
 			);
@@ -210,6 +213,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				B0A66A0017A11E0000000001 /* Assets.xcassets in Resources */,
+				B0A67A0017A11E0000000001 /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
