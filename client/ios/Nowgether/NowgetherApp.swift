@@ -363,6 +363,10 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
             do {
                 let items = try Library.read()
                 DispatchQueue.main.async {
+                    #if DEBUG
+                    let remaining = Set(items.shots.map(\.id))
+                    self.saveTimes = self.saveTimes.filter { remaining.contains($0.key) }
+                    #endif
                     self.shots = items.shots
                     self.damaged = items.damaged
                 }
@@ -392,8 +396,16 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
     private var captureExposure: ExposureSettings?
     @Published private(set) var exposureNotice: String?
 
+    #if DEBUG
+    private var shutterTime: ContinuousClock.Instant?
+    @Published private(set) var saveTimes = [UUID: Int]()
+    #endif
+
     func shoot(exposure: ExposureSettings) {
         guard !busy, state == .ready else { return }
+        #if DEBUG
+        shutterTime = .now
+        #endif
         busy = true
         exposureNotice = nil
         let date = Date()
@@ -447,6 +459,9 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
         guard waitingForExposure != nil else { return }
         waitingForExposure = nil
         DispatchQueue.main.async {
+            #if DEBUG
+            self.shutterTime = nil
+            #endif
             self.busy = false
             self.error = "노출을 적용하지 못해 촬영을 멈췄어요. 전체 자동으로 재시도해 주세요."
         }
@@ -486,7 +501,18 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
                 self.exposureNotice = result == nil ? "저장 완료 · EXIF 확인 불가" : prefix + " · " + saved.exposureLabel
             }
             self.busy = false
-            if let saved { self.shots.insert(saved, at: 0) }
+            #if DEBUG
+            defer { self.shutterTime = nil }
+            #endif
+            if let saved {
+                self.shots.insert(saved, at: 0)
+                #if DEBUG
+                if let start = self.shutterTime {
+                    let elapsed = start.duration(to: .now).components
+                    self.saveTimes[saved.id] = Int(elapsed.seconds * 1000 + elapsed.attoseconds / 1_000_000_000_000_000)
+                }
+                #endif
+            }
             else { self.error = "저장하지 못했어요. 저장 공간과 카메라를 확인하고 다시 찍어 주세요." }
         }
     }
@@ -970,6 +996,13 @@ struct CameraScreen: View {
                             HStack {
                                 VStack(alignment: .leading) {
                                     Text(shot.date.formatted())
+                                    #if DEBUG
+                                    if let ms = camera.saveTimes[shot.id] {
+                                        Text("저장 소요 \(ms) ms")
+                                            .font(.caption.monospacedDigit())
+                                            .accessibilityIdentifier("debug-save-time")
+                                    }
+                                    #endif
                                     if shot.iso != nil || shot.exposureSeconds != nil {
                                         Text(shot.exposureLabel).font(.caption.monospacedDigit())
                                     }
