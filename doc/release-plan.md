@@ -6,7 +6,7 @@
 
 [첫 베타 체험](https://0807ksc.github.io/nowgether/?scene=beta) · [검수표](phase-1.md) · [실험 설계](roadmap.md)
 
-[TestFlight 비공개 베타 안내와 중단 절차](testflight-beta.md)
+[TestFlight 비공개 베타 안내와 중단 절차](testflight-beta.md) · [iOS 배포 아카이브 사전 검사](archive-preflight.md)
 
 가장 먼저 확인할 가치는 혼자서도 코칭을 보고 더 나은 사진을 찍고 싶어지는가다. 장기 목표는 iOS와 Android에서 직접 찍은 일상을 선택해 공유하고 같은 날 같은 경험을 한 사람들과 팟으로 연결되는 서비스다. 공개 범위는 M4 실험 결과에 따라 결정한다.
 
