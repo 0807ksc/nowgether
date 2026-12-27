@@ -395,6 +395,37 @@ extension CaptureTests {
 }
 
 extension CaptureTests {
+    func testAutoDialsStartAtCurrentMeteredValues() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["NOW_AUTO_ISO"] = "320"
+        app.launchEnvironment["NOW_AUTO_SECONDS"] = "0.008"
+        app.launchEnvironment["NOW_AUTO_BIAS"] = "0.7"
+        app.launch()
+        app.buttons["카메라 열기"].tap()
+
+        let cases: [(String, String, String)] = [
+            ("iso", "320", "AUTO 기준 320"),
+            ("bias", "+0.7", "AUTO 기준 +0.7"),
+            ("aperture", "ƒ16.0", "AUTO 기준 ƒ16.0"),
+            ("shutter", "1/125", "AUTO 기준 1/125")
+        ]
+        for (control, centeredValue, expectedHint) in cases {
+            app.buttons["exposure-\(control)"].tap()
+            let dial = app.descendants(matching: .any)["exposure-scale-\(control)"]
+            XCTAssertTrue(dial.waitForExistence(timeout: 3))
+            XCTAssertEqual(dial.value as? String, "AUTO")
+            XCTAssertTrue(dial.label.contains(expectedHint))
+            let centered = app.buttons[centeredValue]
+            XCTAssertTrue(centered.waitForExistence(timeout: 3))
+            XCTAssertEqual(centered.frame.midX, dial.frame.midX, accuracy: 4)
+            XCTAssertEqual(centered.frame.midY, dial.frame.midY, accuracy: 20)
+            app.buttons["exposure-\(control)"].tap()
+        }
+    }
+}
+
+extension CaptureTests {
     func testVirtualApertureComparisonAndReset() throws {
         #if targetEnvironment(simulator)
         continueAfterFailure = false
@@ -411,11 +442,11 @@ extension CaptureTests {
         let preview = app.otherElements["focus-preview"]
         preview.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.4)).tap()
         aperture.tap()
-        app.buttons["ƒ4.0"].tap()
-        XCTAssertTrue(aperture.label.contains("ƒ4.0"))
+        app.buttons["ƒ5.6"].tap()
+        XCTAssertTrue(aperture.label.contains("ƒ5.6"))
         app.buttons["자동"].tap()
         XCTAssertTrue(aperture.label.contains("AUTO"))
-        app.buttons["ƒ4.0"].tap()
+        app.buttons["ƒ5.6"].tap()
         aperture.tap()
         app.buttons["촬영"].tap()
         let saved = app.buttons["보관함 \(count + 2)"]
@@ -427,8 +458,8 @@ extension CaptureTests {
         XCTAssertTrue(saved.waitForExistence(timeout: 10))
         saved.tap()
         app.buttons["최근 두 장 비교"].tap()
-        XCTAssertTrue(app.staticTexts["가상 ƒ4.0"].waitForExistence(timeout: 5))
-        XCTAssertEqual(app.staticTexts.matching(identifier: "가상 ƒ4.0").count, 1)
+        XCTAssertTrue(app.staticTexts["가상 ƒ5.6"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts.matching(identifier: "가상 ƒ5.6").count, 1)
         #endif
     }
 }
@@ -485,7 +516,7 @@ extension CaptureTests {
         let aperture = app.descendants(matching: .any)["exposure-scale-aperture"]
         XCTAssertTrue(aperture.waitForExistence(timeout: 5))
         let fStop = app.buttons["ƒ5.6"]
-        XCTAssertGreaterThan(fStop.frame.midX, arcCenter + 30)
+        XCTAssertLessThan(fStop.frame.midX, arcCenter - 30)
         fStop.tap()
         waitForPosition(of: fStop, coordinate: \.midX, near: arcCenter)
         XCTAssertEqual(aperture.value as? String, "ƒ5.6")
@@ -537,7 +568,7 @@ extension CaptureTests {
         let base = try patch()
         let aperture = app.buttons["exposure-aperture"]
         aperture.tap()
-        app.buttons["ƒ4.0"].tap()
+        app.buttons["ƒ5.6"].tap()
         aperture.tap()
         func waitForPatch(_ check: @escaping (Double, Double) -> Bool) {
             let changed = NSPredicate { _, _ in

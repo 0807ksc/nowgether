@@ -117,6 +117,7 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
     @Published var damaged = 0
     @Published var error: String?
     @Published private(set) var zoomFactor: CGFloat = 1
+    @Published private(set) var meteredExposure = MeteredExposure(iso: 100, seconds: 1 / 60, bias: 0)
     private var active = false
     private var attempt = 0
     // These two values are accessed on the session queue.
@@ -356,6 +357,33 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
             guard self.state == .ready, self.attempt == ticket, self.zoomFactor != zoom else { return }
             self.zoomFactor = zoom
         }
+    }
+
+    func refreshMeteredExposure() {
+        #if targetEnvironment(simulator)
+        #if DEBUG
+        let environment = ProcessInfo.processInfo.environment
+        let reading = MeteredExposure(
+            iso: Double(environment["NOW_AUTO_ISO"] ?? "") ?? 100,
+            seconds: Double(environment["NOW_AUTO_SECONDS"] ?? "") ?? 1 / 60,
+            bias: Double(environment["NOW_AUTO_BIAS"] ?? "") ?? 0)
+        DispatchQueue.main.async { if self.meteredExposure != reading { self.meteredExposure = reading } }
+        #endif
+        #else
+        let ticket = attempt
+        queue.async { [weak self] in
+            guard let self, self.state == .ready,
+                  let device = (self.session.inputs.first as? AVCaptureDeviceInput)?.device else { return }
+            let reading = MeteredExposure(iso: Double(device.iso),
+                                          seconds: device.exposureDuration.seconds,
+                                          bias: Double(device.exposureTargetBias))
+            DispatchQueue.main.async {
+                guard self.attempt == ticket, self.state == .ready,
+                      self.meteredExposure != reading else { return }
+                self.meteredExposure = reading
+            }
+        }
+        #endif
     }
 
     func refresh() {
@@ -883,7 +911,9 @@ struct CameraScreen: View {
                                 let values = control.values(in: limits)
                                 if !values.isEmpty {
                                     VStack(spacing: 4) {
-                                        ExposureScale(control: control, values: values, settings: $exposure)
+                                        ExposureScale(control: control, values: values,
+                                                      automaticValue: camera.meteredExposure.value(for: control),
+                                                      settings: $exposure)
                                             .id(control)
                                         Button("자동") { exposure[control] = nil }
                                             .font(.subheadline.bold()).frame(minWidth: 72, minHeight: 44)
@@ -1023,6 +1053,12 @@ struct CameraScreen: View {
             }.onAppear { camera.pause() }
         }
         .alert(camera.error ?? "", isPresented: Binding(get: { camera.error != nil }, set: { if !$0 { camera.error = nil } })) { Button("확인") {} }
+        .task {
+            while !Task.isCancelled {
+                if camera.state == .ready { camera.refreshMeteredExposure() }
+                try? await Task.sleep(nanoseconds: 250_000_000)
+            }
+        }
     }
 }
 
@@ -1131,6 +1167,7 @@ private struct ExposurePanel: View {
 private struct ExposureScale: View {
     let control: ExposureControl
     let values: [Double]
+    let automaticValue: Double
     @Binding var settings: ExposureSettings
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.isEnabled) private var isEnabled
@@ -1145,22 +1182,13 @@ private struct ExposureScale: View {
 
     private var vertical: Bool { control != .shutter && control != .aperture }
     private var accent: Color { control != .shutter ? .mint : Color(red: 0.79, green: 0.71, blue: 1) }
-    private var defaultValue: Double {
-        switch control {
-        case .aperture: return 4
-        case .iso: return 100
-        case .bias: return 0
-        case .shutter: return 1 / 60
-        }
-    }
-
-    private var index: Int { nearest(to: settings[control] ?? defaultValue) }
+    private var index: Int { nearest(to: settings[control] ?? automaticValue) }
 
     var body: some View {
         GeometryReader { geometry in
             let size = geometry.size
             let offset = position ?? Double(index)
-            let baseline = nearest(to: defaultValue)
+            let baseline = nearest(to: automaticValue)
             ZStack {
                 if vertical {
                     Capsule()
@@ -1197,7 +1225,7 @@ private struct ExposureScale: View {
         .frame(width: vertical ? 108 : nil, height: vertical ? 132 : 100)
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(control.title + " 조절")
+        .accessibilityLabel(control.title + " 조절 · AUTO 기준 " + control.label(automaticValue))
         .accessibilityValue(settings[control].map(control.label) ?? "AUTO")
         .accessibilityIdentifier("exposure-scale-\(control)")
         .accessibilityAdjustableAction { direction in
@@ -1208,6 +1236,7 @@ private struct ExposureScale: View {
             }
         }
         .onChange(of: settings[control]) { if $0 == nil { resetMotion() } }
+        .onChange(of: automaticValue) { _ in if settings[control] == nil { resetMotion() } }
         .onChange(of: values) { _ in resetMotion() }
         .onChange(of: isEnabled) { if !$0 { resetMotion() } }
         .onDisappear { resetMotion() }
