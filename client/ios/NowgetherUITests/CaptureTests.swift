@@ -398,3 +398,72 @@ extension CaptureTests {
         #endif
     }
 }
+
+
+extension CaptureTests {
+    func testExposureScaleTapDragAndReset() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launch()
+        app.buttons["카메라 열기"].tap()
+
+        let shutter = app.buttons["exposure-shutter"]
+        shutter.tap()
+        let arc = app.descendants(matching: .any)["exposure-scale-shutter"]
+        XCTAssertTrue(arc.waitForExistence(timeout: 5))
+        XCTAssertEqual(arc.value as? String, "AUTO")
+        let arcCenter = app.buttons["1/60"].frame.midX
+        let arcOption = app.buttons["1/125"]
+        XCTAssertGreaterThan(arcOption.frame.midX, arcCenter + 30)
+        arcOption.tap()
+        waitForPosition(of: arcOption, coordinate: \.midX, near: arcCenter)
+        XCTAssertEqual(arc.value as? String, "1/125")
+
+        let leftStart = arc.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.22))
+        let leftEnd = arc.coordinate(withNormalizedOffset: CGVector(dx: 0.30, dy: 0.22))
+        leftStart.press(forDuration: 0.05, thenDragTo: leftEnd, withVelocity: .fast, thenHoldForDuration: 0)
+        XCTAssertNotEqual(arc.value as? String, "1/125")
+        XCTAssertNotEqual(arc.value as? String, "AUTO")
+
+        app.buttons["exposure-iso"].tap()
+        let wheel = app.descendants(matching: .any)["exposure-scale-iso"]
+        XCTAssertTrue(wheel.waitForExistence(timeout: 5))
+        XCTAssertFalse(arc.exists)
+        let wheelCenter = app.buttons["100"].frame.midY
+        let wheelOption = app.buttons["125"]
+        XCTAssertLessThan(wheelOption.frame.midY, wheelCenter - 15)
+        wheelOption.tap()
+        waitForPosition(of: wheelOption, coordinate: \.midY, near: wheelCenter)
+        XCTAssertEqual(wheel.value as? String, "125")
+
+        let downStart = wheel.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.28))
+        let downEnd = wheel.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.78))
+        downStart.press(forDuration: 0.05, thenDragTo: downEnd, withVelocity: .slow, thenHoldForDuration: 0)
+        let isoValue = (wheel.value as? String).flatMap(Int.init) ?? 0
+        XCTAssertGreaterThan(isoValue, 125)
+
+        app.buttons["자동"].tap()
+        XCTAssertEqual(wheel.value as? String, "AUTO")
+        waitForPosition(of: app.buttons["100"], coordinate: \.midY, near: wheelCenter)
+        XCTAssertFalse(shutter.label.contains("AUTO"))
+
+        app.buttons["exposure-aperture"].tap()
+        let aperture = app.descendants(matching: .any)["exposure-scale-aperture"]
+        XCTAssertTrue(aperture.waitForExistence(timeout: 5))
+        let fStop = app.buttons["ƒ5.6"]
+        XCTAssertGreaterThan(fStop.frame.midX, arcCenter + 30)
+        fStop.tap()
+        waitForPosition(of: fStop, coordinate: \.midX, near: arcCenter)
+        XCTAssertEqual(aperture.value as? String, "ƒ5.6")
+        app.buttons["전체 자동"].tap()
+        XCTAssertFalse(aperture.exists)
+    }
+
+    private func waitForPosition(of element: XCUIElement, coordinate: KeyPath<CGRect, CGFloat>, near location: CGFloat) {
+        let matchesPosition = NSPredicate { _, _ in
+            element.exists && abs(element.frame[keyPath: coordinate] - location) < 3
+        }
+        let expectation = XCTNSPredicateExpectation(predicate: matchesPosition, object: element)
+        XCTAssertEqual(XCTWaiter.wait(for: [expectation], timeout: 4), .completed)
+    }
+}

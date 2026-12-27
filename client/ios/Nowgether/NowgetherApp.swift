@@ -1038,42 +1038,226 @@ private struct ExposureScale: View {
     let control: ExposureControl
     let values: [Double]
     @Binding var settings: ExposureSettings
-    @State private var start: Int?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isEnabled) private var isEnabled
+    @State private var position: Double?
+    @State private var dragOrigin: Double?
+    @State private var settling: Task<Void, Never>?
+    @State private var feedback = UISelectionFeedbackGenerator()
 
-    private var index: Int {
-        let value = settings[control] ?? (control == .iso ? 100 : control == .bias ? 0 : control == .aperture ? 4 : 1 / 60.0)
-        return values.indices.min { abs(values[$0] - value) < abs(values[$1] - value) } ?? 0
+    private let arcStep = 24.0 / 486
+    private let wheelStep = 0.40
+    private let wheelStride = 34.0
+
+    private var vertical: Bool { control != .shutter && control != .aperture }
+    private var accent: Color { control != .shutter ? .mint : Color(red: 0.79, green: 0.71, blue: 1) }
+    private var defaultValue: Double {
+        switch control {
+        case .aperture: return 4
+        case .iso: return 100
+        case .bias: return 0
+        case .shutter: return 1 / 60
+        }
     }
 
+    private var index: Int { nearest(to: settings[control] ?? defaultValue) }
+
     var body: some View {
-        let center = index
-        let vertical = control != .shutter && control != .aperture
-        ZStack {
-            ForEach(values.indices, id: \.self) { i in
-                let major = vertical || (i - center).isMultiple(of: 3)
-                VStack(spacing: 0) {
-                    if !vertical { Rectangle().frame(width: 2, height: major ? 18 : 9) }
-                    if major {
-                        Button(control.label(values[i])) { settings[control] = values[i] }
-                            .buttonStyle(.plain).frame(width: 70, height: 38)
+        GeometryReader { geometry in
+            let size = geometry.size
+            let offset = position ?? Double(index)
+            let baseline = nearest(to: defaultValue)
+            ZStack {
+                if vertical {
+                    Capsule()
+                        .fill(accent.opacity(0.16))
+                        .frame(width: 90, height: 34)
+                        .position(x: size.width / 2, y: size.height / 2)
+                        .accessibilityHidden(true)
+                }
+                ForEach(values.indices, id: \.self) { i in
+                    let relative = Double(i) - offset
+                    if vertical {
+                        if abs(relative) < 2.8 {
+                            wheelLabel(i, relative: relative, size: size)
+                        }
+                    } else if abs(relative) < 8.5 {
+                        arcMark(i, relative: relative, baseline: baseline, size: size)
                     }
                 }
-                .frame(height: vertical ? 40 : 58, alignment: .top)
-                .foregroundStyle(i == center ? (control != .shutter ? Color.mint : Color(red: 0.79, green: 0.71, blue: 1)) : .white)
-                .offset(x: vertical ? 0 : CGFloat(i - center) * 24,
-                        y: vertical ? CGFloat(center - i) * 42 : 0)
-                .accessibilityHidden(vertical && abs(i - center) > 1)
+                if !vertical {
+                    Capsule().fill(accent)
+                        .frame(width: 3, height: 26)
+                        .position(x: size.width / 2, y: 23)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
+            .frame(width: size.width, height: size.height)
+            .clipped()
+            .contentShape(Rectangle())
+            .simultaneousGesture(DragGesture(minimumDistance: 6)
+                .onChanged { drag in dragChanged(drag, width: size.width) }
+                .onEnded { drag in dragEnded(drag, width: size.width) })
+        }
+        .frame(width: vertical ? 108 : nil, height: vertical ? 132 : 100)
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(control.title + " 조절")
+        .accessibilityValue(settings[control].map(control.label) ?? "AUTO")
+        .accessibilityIdentifier("exposure-scale-\(control)")
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: choose(Int(bounded(Double(index + 1))))
+            case .decrement: choose(Int(bounded(Double(index - 1))))
+            @unknown default: break
             }
         }
-        .frame(width: vertical ? 108 : nil, height: vertical ? 126 : 60)
-        .frame(maxWidth: .infinity)
-        .clipped()
-        .contentShape(Rectangle())
-        .simultaneousGesture(DragGesture().onChanged { drag in
-            if start == nil { start = center }
-            let delta = vertical ? drag.translation.height / 42 : -drag.translation.width / 24
-            let next = (start ?? center) + Int(delta.rounded())
-            settings[control] = values[min(values.count - 1, max(0, next))]
-        }.onEnded { _ in start = nil })
+        .onChange(of: settings[control]) { if $0 == nil { resetMotion() } }
+        .onChange(of: values) { _ in resetMotion() }
+        .onChange(of: isEnabled) { if !$0 { resetMotion() } }
+        .onDisappear { resetMotion() }
+    }
+
+    private func wheelLabel(_ i: Int, relative: Double, size: CGSize) -> some View {
+        let angle = relative * wheelStep
+        let depth = cos(angle)
+        return Button { choose(i) } label: {
+            Text(control.label(values[i]))
+                .font(.subheadline.monospacedDigit().weight(i == index ? .bold : .medium))
+                .frame(width: 84, height: 34)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(i == index ? accent : .white)
+        .rotation3DEffect(.radians(angle), axis: (x: 1, y: 0, z: 0), perspective: 0.35)
+        .scaleEffect(0.70 + 0.30 * depth)
+        .opacity(depth * depth)
+        .position(x: size.width / 2, y: size.height / 2 - sin(angle) * wheelStride / wheelStep)
+        .zIndex(depth)
+        .accessibilityHidden(abs(relative) > 1.7)
+    }
+
+    private func arcMark(_ i: Int, relative: Double, baseline: Int, size: CGSize) -> some View {
+        let angle = relative * arcStep
+        let radius = size.width * 486 / 390
+        let pivotY = 15 + radius
+        let major: Bool
+        if control == .aperture {
+            major = [1.8, 2.8, 4, 5.6, 8, 11, 16].contains(values[i])
+        } else {
+            major = i == 0 || i == values.count - 1
+                || ((i - baseline).isMultiple(of: 3) && i > 1 && i < values.count - 2)
+                || i == baseline
+        }
+        return VStack(spacing: 1) {
+            Capsule()
+                .fill(i == index ? accent : .white.opacity(major ? 0.90 : 0.55))
+                .frame(width: major ? 2 : 1, height: major ? 15 : 8)
+                .accessibilityHidden(true)
+            if major {
+                Button { choose(i) } label: {
+                    Text(control.label(values[i]))
+                        .font(.caption.monospacedDigit().weight(i == index ? .bold : .medium))
+                        .frame(width: 52, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(i == index ? accent : .white)
+            }
+        }
+        .frame(width: 52, height: 60, alignment: .top)
+        .rotationEffect(.radians(angle), anchor: .top)
+        .position(x: size.width / 2 + sin(angle) * radius, y: pivotY - cos(angle) * radius + 30)
+        .opacity(min(1, max(0, 8.5 - abs(relative))))
+        .accessibilityHidden(abs(relative) > 7)
+    }
+
+    private func nearest(to value: Double) -> Int {
+        values.indices.min { abs(values[$0] - value) < abs(values[$1] - value) } ?? 0
+    }
+
+    private func bounded(_ value: Double) -> Double {
+        min(Double(max(0, values.count - 1)), max(0, value))
+    }
+
+    private func select(_ next: Int) {
+        guard values.indices.contains(next), settings[control] != values[next] else { return }
+        settings[control] = values[next]
+        feedback.selectionChanged()
+        feedback.prepare()
+    }
+
+    private func travel(_ translation: CGSize, width: CGFloat) -> Double {
+        vertical ? translation.height / wheelStride : -translation.width / max(1, width * 24 / 390)
+    }
+
+    private func dragChanged(_ drag: DragGesture.Value, width: CGFloat) {
+        if dragOrigin == nil {
+            let horizontal = abs(drag.translation.width)
+            let verticalDistance = abs(drag.translation.height)
+            guard vertical ? verticalDistance > horizontal : horizontal > verticalDistance else { return }
+            settling?.cancel()
+            dragOrigin = position ?? Double(index)
+            feedback.prepare()
+        }
+        guard let origin = dragOrigin else { return }
+        let current = bounded(origin + travel(drag.translation, width: width))
+        position = current
+        select(Int(current.rounded()))
+    }
+
+    private func dragEnded(_ drag: DragGesture.Value, width: CGFloat) {
+        guard let origin = dragOrigin else { return }
+        dragOrigin = nil
+        let actual = travel(drag.translation, width: width)
+        let predicted = travel(drag.predictedEndTranslation, width: width)
+        let extra = min(4, max(-4, (predicted - actual) * 0.4))
+        let current = bounded(origin + actual)
+        let target = Int(bounded(origin + actual + extra).rounded())
+        settle(from: current, to: target, followsSelection: true)
+    }
+
+    private func choose(_ target: Int) {
+        let current = position ?? Double(index)
+        select(target)
+        settle(from: current, to: target, followsSelection: false)
+    }
+
+    private func settle(from start: Double, to target: Int, followsSelection: Bool) {
+        settling?.cancel()
+        let distance = Double(target) - start
+        if reduceMotion || abs(distance) < 0.01 {
+            if followsSelection { select(target) }
+            position = nil
+            return
+        }
+
+        let duration = min(0.36, 0.16 + abs(distance) * 0.045)
+        position = start
+        settling = Task { @MainActor in
+            let started = ProcessInfo.processInfo.systemUptime
+            while !Task.isCancelled {
+                let elapsed = ProcessInfo.processInfo.systemUptime - started
+                if elapsed >= duration {
+                    if followsSelection { select(target) }
+                    position = nil
+                    settling = nil
+                    return
+                }
+                let progress = 1 - pow(1 - elapsed / duration, 3)
+                let current = start + distance * progress
+                position = current
+                if followsSelection { select(Int(current.rounded())) }
+                try? await Task.sleep(for: .milliseconds(16))
+            }
+        }
+    }
+
+    private func resetMotion() {
+        settling?.cancel()
+        settling = nil
+        dragOrigin = nil
+        position = nil
     }
 }
