@@ -2,11 +2,14 @@ import AstraCoach
 import AVFoundation
 import CoreMotion
 import SwiftUI
+import Vision
 
 /// The camera queue installs this output once. Coaching and preview share the camera output but have independent lifetimes.
 struct CoachingAdvice {
     let message: String
     let target: CGPoint?
+    let anchor: CGPoint
+    let tracking: Bool
 }
 
 final class CoachingMeter: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
@@ -14,6 +17,17 @@ final class CoachingMeter: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     private let motion = CMMotionManager()
     private let queue = DispatchQueue(label: "nowgether.meter", qos: .utility)
     private var sample: ((Double, Double, Double?) -> Void)?
+    private var adviceHandler: ((CoachingAdvice) -> Void)?
+    private var latestMessage = ""
+    private var latestTarget: CGPoint?
+    private var seedPoint = CGPoint(x: 0.5, y: 0.5)
+    private var tracker: VNTrackObjectRequest?
+    private let visionSequence = VNSequenceRequestHandler()
+    private var lastTrackTime = 0.0
+    private var trackedPoint = CGPoint(x: 0.5, y: 0.5)
+    private var tracking = false
+    private var trackingFailed = false
+    private var lastPublishedAt = 0.0
 
     private var preview: ((CVPixelBuffer) -> Void)?
     private var lastPreviewTime = 0.0
@@ -42,6 +56,9 @@ final class CoachingMeter: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     func stop() {
         queue.async { [self] in
             sample = nil
+            adviceHandler = nil
+            tracker = nil
+            tracking = false
             motion.stopGyroUpdates()
         }
     }
@@ -56,7 +73,10 @@ final class CoachingMeter: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
             var previous: Double?
             var stable = 0
             var lastHint = ""
-            func publish(_ decision: AstraCoach.Decision) {
+            adviceHandler = onHint
+            latestMessage = ""
+            latestTarget = nil
+            func publish(_ decision: AstraCoach.Decision, now: Double) {
                 let message = decision.shortMessage
                 let target: CGPoint?
                 if decision.action == .frameThirds, let x = decision.target?.x, let y = decision.target?.y {
@@ -64,16 +84,21 @@ final class CoachingMeter: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
                 } else {
                     target = nil
                 }
-                guard message != lastHint else { return }
+                guard message != lastHint || now - lastPublishedAt >= 0.09 else { return }
                 lastHint = message
-                onHint(CoachingAdvice(message: message, target: target))
+                latestMessage = message
+                latestTarget = target
+                lastPublishedAt = now
+                onHint(CoachingAdvice(message: message, target: target, anchor: trackedPoint, tracking: tracking))
             }
             func clearHint() {
                 guard !lastHint.isEmpty else { return }
                 lastHint = ""
-                onHint(CoachingAdvice(message: "", target: nil))
+                latestMessage = ""
+                latestTarget = nil
+                onHint(CoachingAdvice(message: "", target: nil, anchor: trackedPoint, tracking: tracking))
             }
-            sample = { luma, clipped, shake in
+            sample = { [self] luma, clipped, shake in
                 guard !device.isAdjustingExposure, !device.isAdjustingFocus else {
                     stable = 0
                     clearHint()
@@ -85,7 +110,7 @@ final class CoachingMeter: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
                     clearHint()
                     return
                 }
-                var scene = Self.scene(point: point, stable: stable)
+                var scene = Self.scene(point: tracking ? trackedPoint : point, stable: stable)
                 scene.subjectLuma = luma
                 scene.clippedFraction = clipped
                 scene.shakeSpeed = shake
@@ -101,9 +126,16 @@ final class CoachingMeter: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
                     )
                     if !biasLocked && !manual && abs(device.exposureTargetBias) <= 0.01 { scene.intent.light = .subject }
                 }
-                publish(Astra.decide(scene))
+                publish(Astra.decide(scene), now: ProcessInfo.processInfo.systemUptime)
             }
             focus = sensor
+            seedPoint = sensor
+            trackedPoint = sensor
+            tracking = false
+            trackingFailed = false
+            tracker = nil
+            lastTrackTime = 0
+            lastPublishedAt = 0
             lens = device
         }
     }
@@ -122,6 +154,44 @@ final class CoachingMeter: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
 
     func captureOutput(_ output: AVCaptureOutput, didOutput buffer: CMSampleBuffer, from connection: AVCaptureConnection) {
         guard let pixels = CMSampleBufferGetImageBuffer(buffer) else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        if adviceHandler != nil && now - lastTrackTime >= 1.0 / 10 {
+            lastTrackTime = now
+            if tracker == nil && !trackingFailed {
+                let side: CGFloat = 0.12
+                let box = CGRect(x: max(0, min(1 - side, seedPoint.x - side / 2)),
+                                 y: max(0, min(1 - side, 1 - seedPoint.y - side / 2)),
+                                 width: side, height: side)
+                tracker = VNTrackObjectRequest(detectedObjectObservation: VNDetectedObjectObservation(boundingBox: box))
+                tracker?.trackingLevel = .accurate
+                tracking = true
+            }
+            if let tracker {
+                do {
+                    try visionSequence.perform([tracker], on: pixels, orientation: .right)
+                    if let observation = tracker.results?.first as? VNDetectedObjectObservation,
+                       observation.confidence >= 0.35 {
+                        self.tracker?.inputObservation = observation
+                        trackedPoint = CGPoint(x: observation.boundingBox.midX, y: 1 - observation.boundingBox.midY)
+                        focus = trackedPoint
+                    } else {
+                        self.tracker = nil
+                        trackedPoint = seedPoint
+                        focus = seedPoint
+                        tracking = false
+                        trackingFailed = true
+                    }
+                } catch {
+                    self.tracker = nil
+                    trackedPoint = seedPoint
+                    focus = seedPoint
+                    tracking = false
+                    trackingFailed = true
+                }
+            }
+            adviceHandler?(CoachingAdvice(message: latestMessage, target: latestTarget,
+                                          anchor: trackedPoint, tracking: tracking))
+        }
         if let preview {
             let time = ProcessInfo.processInfo.systemUptime
             if time - lastPreviewTime >= 1.0 / 24 {
@@ -233,6 +303,8 @@ struct CoachingOverlay: View {
     @State private var hint = ""
     @State private var guideOrigin: CGPoint?
     @State private var guideTarget: CGPoint?
+    @State private var trackedAnchor: CGPoint?
+    @State private var trackingActive = false
     @State private var ticket = UUID()
 
     var body: some View {
@@ -275,6 +347,14 @@ struct CoachingOverlay: View {
                 .allowsHitTesting(false)
                 .accessibilityElement().accessibilityLabel("구도 안내 화살표와 목표 지점")
                 .accessibilityIdentifier("coach-target")
+            }
+            if enabled, lesson == .frame, let trackedAnchor {
+                Circle().stroke(trackingActive ? .mint : .yellow, lineWidth: 2.5)
+                    .background(Circle().fill(.black.opacity(0.25)))
+                    .frame(width: 30, height: 30).position(trackedAnchor)
+                    .allowsHitTesting(false).accessibilityElement()
+                    .accessibilityLabel(trackingActive ? "추적 중인 피사체 위치" : "마지막으로 지정한 피사체 위치")
+                    .accessibilityIdentifier("coach-subject-anchor")
             }
             HStack(spacing: 6) {
                 if enabled {
@@ -325,6 +405,8 @@ struct CoachingOverlay: View {
         hint = ""
         guideOrigin = nil
         guideTarget = nil
+        trackedAnchor = nil
+        trackingActive = false
         camera.coaching.stop()
     }
 
@@ -332,6 +414,7 @@ struct CoachingOverlay: View {
         guard enabled, let point, size.width > 0, size.height > 0 else { return }
         clear()
         guideOrigin = point
+        trackedAnchor = point
         let normalized = CGPoint(x: point.x / size.width, y: point.y / size.height)
         #if targetEnvironment(simulator)
         #if DEBUG
@@ -352,7 +435,18 @@ struct CoachingOverlay: View {
             DispatchQueue.main.async {
                 guard ticket == current else { return }
                 hint = advice.message
-                guideTarget = advice.target
+                trackingActive = advice.tracking
+                if let layer = camera.previewLayer {
+                    let anchor = layer.layerPointConverted(fromCaptureDevicePoint: advice.anchor)
+                    trackedAnchor = anchor
+                    guideOrigin = anchor
+                    guideTarget = advice.target
+                } else {
+                    trackedAnchor = point
+                    guideOrigin = point
+                    guideTarget = advice.target
+                }
+                if !advice.tracking { hint = "대상 추적을 놓쳤어요. 피사체를 다시 탭해 위치를 지정하세요." }
             }
         }
         #endif
