@@ -22,6 +22,10 @@ final class CaptureTests: XCTestCase {
         XCTAssertFalse(next.exists)
         toggle.tap()
         for title in ["감도", "밝기", "조리개", "셔터", "촬영 준비", "구도"] {
+            let visibleStep = XCTAttachment(screenshot: app.screenshot())
+            visibleStep.name = "Before " + title
+            add(visibleStep)
+            XCTAssertTrue(next.isHittable)
             next.tap()
             XCTAssertTrue(stage.label.contains(title), "Expected \(title), saw \(stage.label)")
             XCTAssertTrue(app.buttons["촬영"].isEnabled)

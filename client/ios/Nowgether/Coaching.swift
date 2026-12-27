@@ -270,6 +270,7 @@ struct CoachingOverlay: View {
                     }
                     .accessibilityLabel(lesson == .ready ? "구도로 돌아가기" : "다음 코칭")
                     .accessibilityIdentifier("coach-next")
+                    .id(lesson.rawValue)
                 }
                 Button { enabled.toggle() } label: {
                     Label("코칭", systemImage: enabled ? "sparkles" : "sparkle")
