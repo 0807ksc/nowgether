@@ -126,7 +126,88 @@ final class CoachingMeter: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
 struct CoachingOverlay: View {
     @ObservedObject var camera: Camera
     let exposure: ExposureSettings
-    let adjusting: Bool
+    @Binding var selected: ExposureControl?
+    private enum Lesson: String {
+        case frame = "1 / 5  구도", iso = "2 / 5  감도", bias = "3 / 5  밝기"
+        case aperture = "4 / 5  조리개", shutter = "5 / 5  셔터", ready = "촬영 준비"
+    }
+    @State private var page: Lesson = .frame
+
+    private var lesson: Lesson {
+        switch selected {
+        case .iso: return .iso
+        case .bias: return .bias
+        case .shutter: return .shutter
+        case .aperture: return .aperture
+        case nil: return page
+        }
+    }
+
+    private func advance() {
+        let limits = camera.exposureCapabilities
+        func available(_ item: ExposureControl) -> Bool {
+            limits.map { !item.values(in: $0).isEmpty } ?? false
+        }
+        switch lesson {
+        case .frame:
+            if available(.iso) { selected = .iso; return }
+            fallthrough
+        case .iso:
+            if available(.bias) { selected = .bias; return }
+            fallthrough
+        case .bias: selected = .aperture
+        case .aperture:
+            if available(.shutter) { selected = .shutter; return }
+            fallthrough
+        case .shutter: selected = nil; page = .ready
+        case .ready: page = .frame
+        }
+    }
+
+    private var instruction: String {
+        switch lesson {
+        case .frame:
+            if !hint.isEmpty { return hint }
+            if camera.focusPoint != nil { return "다른 곳을 탭하거나 다음 단계로 가세요." }
+            if camera.zoomFactor > 1 { return "확대한 화면에서 피사체를 탭해 보세요." }
+            return "피사체를 탭하고 점선 원에 맞춰 보세요."
+        case .iso: return "감도를 낮춰 사진의 노이즈를 줄여 보세요."
+        case .bias: return exposure.mode == "M" ? "ISO와 셔터를 유지하며 밝기를 보정해 보세요." : "밝기를 올려 어두운 부분을 살펴보세요."
+        case .aperture: return "가상 조리개 값을 낮춰 배경을 흐려 보세요."
+        case .shutter: return "빠른 셔터로 움직임을 멈춰 보세요."
+        case .ready: return "구도와 밝기를 확인하고 촬영하세요."
+        }
+    }
+
+    private func guide(in size: CGSize) -> (CGPoint, CGPoint)? {
+        guard lesson == .frame, size.width > 0, size.height > 0 else { return nil }
+        #if DEBUG && targetEnvironment(simulator)
+        if ProcessInfo.processInfo.arguments.contains("-noCoachAnalysis") { return nil }
+        #endif
+        let origin: CGPoint
+        if let point = camera.focusPoint {
+            guard !hint.isEmpty else { return nil }
+            origin = point
+        } else {
+            #if targetEnvironment(simulator)
+            // Match the café sample’s latte anchor after aspect-fill and zoom.
+            let image = Camera.sample.size
+            let scale = max(size.width / image.width, size.height / image.height) * camera.zoomFactor
+            origin = CGPoint(x: size.width / 2 + image.width * scale * 0.108,
+                             y: size.height / 2 + image.height * scale * 0.048)
+            guard CGRect(origin: .zero, size: size).contains(origin) else { return nil }
+            #else
+            // The center is an instructional starting point, not a detected subject.
+            origin = CGPoint(x: size.width / 2, y: size.height / 2)
+            #endif
+        }
+        let point = CGPoint(x: origin.x / size.width, y: origin.y / size.height)
+        let decision = Astra.decide(CoachingMeter.scene(point: point, stable: 3))
+        guard camera.focusPoint == nil || decision.shortMessage == hint,
+              let x = decision.target?.x, let y = decision.target?.y else { return nil }
+        return (origin, CGPoint(x: size.width * x, y: size.height * y))
+    }
+
     @AppStorage("coachEnabled") private var enabled = true
     @State private var hint = ""
     @State private var ticket = UUID()
@@ -148,30 +229,64 @@ struct CoachingOverlay: View {
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
             }
-            HStack {
-                if enabled && !adjusting && !hint.isEmpty {
-                    Text(hint)
-                        .font(.footnote.bold())
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.75)
-                        .padding(9)
-                        .background(.black.opacity(0.75), in: Capsule())
-                        .allowsHitTesting(false)
-                        .accessibilityIdentifier("coach-hint")
+            if enabled, let (origin, target) = guide(in: geometry.size) {
+                let dx = target.x - origin.x
+                let dy = target.y - origin.y
+                let length = max(0, hypot(dx, dy) - 18)
+                ZStack(alignment: .topLeading) {
+                    Circle().stroke(style: StrokeStyle(lineWidth: 2.5, dash: [5, 4]))
+                        .frame(width: 34, height: 34).position(target)
+                    Path { path in
+                        path.move(to: .zero)
+                        path.addLine(to: CGPoint(x: length, y: 0))
+                        for y in [-6.0, 6.0] {
+                            path.move(to: CGPoint(x: length, y: 0))
+                            path.addLine(to: CGPoint(x: length - 8, y: y))
+                        }
+                    }
+                    .stroke(style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                    .rotationEffect(.radians(atan2(dy, dx)), anchor: .topLeading)
+                    .offset(x: origin.x, y: origin.y)
                 }
-                Spacer()
+                .foregroundStyle(.yellow).shadow(color: .black, radius: 2)
+                .allowsHitTesting(false)
+                .accessibilityElement().accessibilityLabel("구도 안내 화살표와 목표 지점")
+                .accessibilityIdentifier("coach-target")
+            }
+            HStack(spacing: 6) {
+                if enabled {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(lesson.rawValue).font(.caption.bold()).foregroundStyle(.mint)
+                            .accessibilityIdentifier("coach-stage")
+                        Text(instruction).font(.footnote.bold()).lineLimit(2).minimumScaleFactor(0.8)
+                            .accessibilityIdentifier(lesson == .frame && !hint.isEmpty ? "coach-hint" : "coach-instruction")
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.leading, 10)
+                    .allowsHitTesting(false)
+                    Button(action: advance) {
+                        Image(systemName: lesson == .ready ? "arrow.counterclockwise" : "arrow.right")
+                            .frame(width: 44, height: 44).background(.mint, in: Circle()).foregroundStyle(.black)
+                    }
+                    .accessibilityLabel(lesson == .ready ? "구도로 돌아가기" : "다음 코칭")
+                    .accessibilityIdentifier("coach-next")
+                    .id(lesson.rawValue)
+                }
                 Button { enabled.toggle() } label: {
                     Label("코칭", systemImage: enabled ? "sparkles" : "sparkle")
-                        .font(.footnote.bold())
-                        .padding(10)
-                        .background(.black.opacity(0.75), in: Capsule())
+                        .font(.footnote.bold()).frame(minWidth: 66, minHeight: 44)
                 }
-                .foregroundStyle(enabled ? .mint : .white)
+                .foregroundStyle(enabled ? .yellow : .white)
                 .accessibilityValue(enabled ? "켜짐" : "꺼짐")
                 .accessibilityIdentifier("coach-toggle")
             }
-            .padding(10)
-            .offset(y: adjusting ? max(0, geometry.size.height - 68) : 0)
+            .foregroundStyle(.white)
+            .padding(6).background(.black.opacity(0.78), in: RoundedRectangle(cornerRadius: 16))
+            .padding(8)
+            .padding(.bottom, selected == .iso || selected == .bias ? 56 : 0)
+            .frame(maxWidth: .infinity, maxHeight: .infinity,
+                   alignment: selected == .iso || selected == .bias ? .bottomTrailing : .topTrailing)
+            .onChange(of: selected) { control in if control != nil { page = .frame } }
             .onChange(of: camera.focusPoint) { point in
                 update(point: point, size: geometry.size)
             }

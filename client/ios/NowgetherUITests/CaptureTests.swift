@@ -2,6 +2,40 @@ import XCTest
 
 final class CaptureTests: XCTestCase {
     #if targetEnvironment(simulator)
+    func testGuidedCompositionAndSettingNavigation() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launch()
+        app.buttons["카메라 열기"].tap()
+        let toggle = app.buttons["coach-toggle"]
+        if toggle.value as? String == "꺼짐" { toggle.tap() }
+        let next = app.buttons["coach-next"]
+        let stage = app.staticTexts["coach-stage"]
+        let target = app.descendants(matching: .any)["coach-target"]
+        XCTAssertTrue(target.waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["coach-instruction"].exists)
+        app.otherElements["focus-preview"].tap()
+        XCTAssertTrue(app.staticTexts["coach-hint"].waitForExistence(timeout: 2))
+        XCTAssertTrue(target.exists)
+        toggle.tap()
+        XCTAssertFalse(target.exists)
+        XCTAssertFalse(next.exists)
+        toggle.tap()
+        for title in ["감도", "밝기", "조리개", "셔터", "촬영 준비", "구도"] {
+            let visibleStep = XCTAttachment(screenshot: app.screenshot())
+            visibleStep.name = "Before " + title
+            add(visibleStep)
+            XCTAssertTrue(next.isHittable)
+            next.tap()
+            XCTAssertTrue(stage.label.contains(title), "Expected \(title), saw \(stage.label)")
+            XCTAssertTrue(app.buttons["촬영"].isEnabled)
+            if title == "감도" { app.buttons["100"].tap() }
+            XCTAssertTrue(app.buttons["exposure-iso"].label.contains("100"))
+            if title != "구도" { XCTAssertFalse(target.exists) }
+        }
+        XCTAssertTrue(app.staticTexts["coach-instruction"].exists)
+    }
+
     func testCoachingKeepsLockedExposureAndWorksWithoutAnalysis() throws {
         continueAfterFailure = false
         let app = XCUIApplication()

@@ -789,7 +789,7 @@ struct CameraScreen: View {
                 case .interrupted: Text("카메라 사용이 잠시 중단됐어요.")
                 case .ready:
                     FocusPreview(camera: camera, exposure: exposure)
-                        .overlay(alignment: .top) { CoachingOverlay(camera: camera, exposure: exposure, adjusting: selectedControl != nil) }
+                        .overlay(alignment: .top) { CoachingOverlay(camera: camera, exposure: exposure, selected: $selectedControl) }
                         .clipShape(RoundedRectangle(cornerRadius: 18))
                         .overlay(alignment: selectedControl == .shutter || selectedControl == .aperture ? .bottom : .top) {
                             if let limits = camera.exposureCapabilities, let control = selectedControl {
