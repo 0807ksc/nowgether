@@ -559,3 +559,27 @@ extension CaptureTests {
     }
 }
 #endif
+
+#if DEBUG && targetEnvironment(simulator)
+extension CaptureTests {
+    func testDebugSaveTimeIsSessionOnly() throws {
+        let app = XCUIApplication()
+        app.launch()
+        let album = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '보관함 '")).firstMatch
+        let count = try XCTUnwrap(Int(album.label.split(separator: " ").last.map(String.init) ?? ""))
+        app.buttons["카메라 열기"].tap()
+        app.buttons["촬영"].tap()
+        let saved = app.buttons["보관함 \(count + 1)"]
+        XCTAssertTrue(saved.waitForExistence(timeout: 10))
+        saved.tap()
+        let readout = app.staticTexts["debug-save-time"].firstMatch
+        XCTAssertTrue(readout.waitForExistence(timeout: 5))
+        XCTAssertTrue(readout.label.hasSuffix(" ms"))
+        app.terminate()
+        app.launch()
+        saved.tap()
+        XCTAssertTrue(app.navigationBars["보관함 · \(count + 1)"].waitForExistence(timeout: 5))
+        XCTAssertFalse(readout.exists)
+    }
+}
+#endif
