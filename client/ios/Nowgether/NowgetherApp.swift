@@ -116,6 +116,7 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
 
     @Published var damaged = 0
     @Published var error: String?
+    @Published private(set) var lensStops: [CGFloat] = [1]
     @Published private(set) var zoomFactor: CGFloat = 1
     @Published private(set) var meteredExposure = MeteredExposure(iso: 100, seconds: 1 / 60, bias: 0)
     private var active = false
@@ -233,9 +234,7 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
             state = .starting
             queue.async { [self] in
                 if session.inputs.isEmpty {
-                    guard let lens = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back),
-                          let input = try? AVCaptureDeviceInput(device: lens),
-                          session.canAddInput(input) else { return fail(ticket) }
+                    guard let input = rearInput() else { return fail(ticket) }
                     session.beginConfiguration()
                     session.sessionPreset = .photo
                     session.addInput(input)
@@ -257,10 +256,12 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
                     pinchStartZoom = nil
                     applyZoom(1)
                 }
+                let stops = availableStops()
                 let zoom = appliedZoom
                 DispatchQueue.main.async {
                     guard self.active, self.attempt == ticket else { return }
                     self.activeExposure = capabilities
+                    self.lensStops = stops
                     self.zoomFactor = zoom
                     self.state = result
                 }
@@ -334,6 +335,47 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
         }
     }
 
+    // Virtual camera zoom starts at its widest constituent. The UI uses the wide lens as 1×.
+    private func wideReference(_ lens: AVCaptureDevice) -> CGFloat {
+        guard lens.deviceType == .builtInTripleCamera || lens.deviceType == .builtInDualWideCamera,
+              let factor = lens.virtualDeviceSwitchOverVideoZoomFactors.first else { return 1 }
+        return max(1, CGFloat(factor.doubleValue))
+    }
+
+    private func availableStops() -> [CGFloat] {
+        guard let lens = (session.inputs.first as? AVCaptureDeviceInput)?.device else { return [1] }
+        let reference = wideReference(lens)
+        var stops: [CGFloat] = [1]
+        for factor in lens.virtualDeviceSwitchOverVideoZoomFactors {
+            let raw = CGFloat(factor.doubleValue)
+            if raw >= lens.minAvailableVideoZoomFactor && raw <= lens.maxAvailableVideoZoomFactor {
+                stops.append(raw)
+            }
+        }
+        return stops.map { $0 / reference }
+    }
+
+    private func rearInput() -> AVCaptureDeviceInput? {
+        let types: [AVCaptureDevice.DeviceType] = [.builtInTripleCamera, .builtInDualWideCamera,
+                                                   .builtInDualCamera, .builtInWideAngleCamera]
+        for type in types {
+            guard let lens = AVCaptureDevice.default(type, for: .video, position: .back),
+                  let input = try? AVCaptureDeviceInput(device: lens), session.canAddInput(input) else { continue }
+            return input
+        }
+        return nil
+    }
+
+    func selectZoom(_ factor: CGFloat) {
+        guard state == .ready, !busy else { return }
+        let ticket = attempt
+        queue.async { [self] in
+            pinchStartZoom = nil
+            applyZoom(factor)
+            publishZoom(ticket)
+        }
+    }
+
     private func applyZoom(_ requested: CGFloat) {
         #if targetEnvironment(simulator)
         appliedZoom = min(max(requested, 1), 5)
@@ -342,11 +384,11 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
         do {
             try lens.lockForConfiguration()
             defer { lens.unlockForConfiguration() }
-            let target = min(max(requested, lens.minAvailableVideoZoomFactor), lens.maxAvailableVideoZoomFactor)
+            let target = min(max(requested * wideReference(lens), lens.minAvailableVideoZoomFactor), lens.maxAvailableVideoZoomFactor)
             if lens.videoZoomFactor != target { lens.videoZoomFactor = target }
-            appliedZoom = lens.videoZoomFactor
+            appliedZoom = lens.videoZoomFactor / wideReference(lens)
         } catch {
-            appliedZoom = lens.videoZoomFactor
+            appliedZoom = lens.videoZoomFactor / wideReference(lens)
         }
         #endif
     }
@@ -471,7 +513,7 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
                     }
                     self.waitingForExposure = nil
                     self.captureExposure = exposure
-                    self.pending = PendingCapture(id: id, date: date, zoom: Double(lens.videoZoomFactor), effects: effects)
+                    self.pending = PendingCapture(id: id, date: date, zoom: Double(lens.videoZoomFactor / self.wideReference(lens)), effects: effects)
                     self.output.capturePhoto(with: settings, delegate: self)
                 })
             }
@@ -770,17 +812,26 @@ struct FocusPreview: View {
                 }
             }
             .overlay(alignment: .bottom) {
-                Button(action: camera.resetZoom) {
-                    Text(zoomLabel)
-                        .font(.subheadline.monospacedDigit())
-                        .frame(minWidth: 44, minHeight: 44)
-                        .background(.ultraThinMaterial, in: Capsule())
+                HStack(spacing: 5) {
+                    ForEach(camera.lensStops, id: \.self) { stop in
+                        let title = Double(stop).formatted(.number.precision(.fractionLength(0...1))) + "×"
+                        Button { camera.selectZoom(stop) } label: {
+                            Text(stop == 1 && camera.lensStops.count == 1 ? zoomLabel : title)
+                                .font(.subheadline.monospacedDigit())
+                                .foregroundStyle(abs(camera.zoomFactor - stop) < 0.01 ? Color.mint : .white)
+                                .frame(minWidth: 44, minHeight: 44)
+                                .background(.ultraThinMaterial, in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(stop == 1 ? "줌 초기화" : title)
+                        .accessibilityValue(zoomLabel)
+                        .accessibilityIdentifier(stop == 1 ? "camera.zoom" : "camera.zoom." + title)
+                        .disabled(camera.zoomFactor == stop || camera.busy)
+                    }
+                    if camera.lensStops.count > 1 && !camera.lensStops.contains(camera.zoomFactor) {
+                        Text(zoomLabel).font(.caption.monospacedDigit()).foregroundStyle(.mint)
+                    }
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("줌 초기화")
-                .accessibilityValue(zoomLabel)
-                .accessibilityIdentifier("camera.zoom")
-                .disabled(camera.zoomFactor == 1 || camera.busy)
                 .padding(.bottom, 12)
             }
         }
