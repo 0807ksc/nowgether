@@ -789,10 +789,6 @@ struct FocusPreview: View {
             .simultaneousGesture(SpatialTapGesture().onEnded { tap in
                 camera.focus(at: tap.location, in: geometry.size)
             })
-            .simultaneousGesture(
-                MagnificationGesture().updating($pinchScale) { scale, value, _ in value = scale }
-            )
-            .onChange(of: pinchScale) { camera.updatePinch($0) }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("focus-preview")
             .onChange(of: camera.focusPoint) { point in
@@ -805,12 +801,17 @@ struct FocusPreview: View {
             .overlay {
                 if let limits = camera.exposureCapabilities, limits.biasEV != nil,
                    let point = sunPoint ?? (coachingBrightness ? CGPoint(x: geometry.size.width - 88, y: geometry.size.height / 2) : nil) {
-                    FocusBrightness(ev: $exposure.bias, values: ExposureControl.bias.values(in: limits))
+                    FocusBrightness(ev: $exposure.bias, pinching: pinchScale != nil, values: ExposureControl.bias.values(in: limits))
                         .position(x: point.x + (point.x > geometry.size.width - 76 ? -54 : 54),
                                   y: max(72, min(geometry.size.height - 72, point.y)))
                         .disabled(camera.busy)
                 }
             }
+            // Both pinch contacts must share a recognizer even when one lands on the sun.
+            .simultaneousGesture(
+                MagnificationGesture().updating($pinchScale) { scale, value, _ in value = scale }
+            )
+            .onChange(of: pinchScale) { camera.updatePinch($0) }
             .overlay(alignment: .bottom) {
                 HStack(spacing: 5) {
                     ForEach(camera.lensStops, id: \.self) { stop in
@@ -1251,6 +1252,7 @@ private struct ModeDial: View {
 
 private struct FocusBrightness: View {
     @Binding var ev: Double?
+    let pinching: Bool
     let values: [Double]
     @State private var origin: Double?
     private func set(_ value: Double) {
@@ -1266,6 +1268,7 @@ private struct FocusBrightness: View {
         .foregroundStyle(.yellow).frame(width: 44, height: 144)
         .contentShape(Rectangle())
         .gesture(DragGesture(minimumDistance: 2).onChanged { drag in
+            guard !pinching else { return }
             if origin == nil { origin = ev ?? 0 }
             set((origin ?? 0) - drag.translation.height / 40)
         }.onEnded { _ in origin = nil })
