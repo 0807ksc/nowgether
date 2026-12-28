@@ -1373,7 +1373,7 @@ private struct ExposureScale: View {
         .frame(width: vertical ? 108 : nil, height: vertical ? 132 : 100)
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(control.title + " 조절 · AUTO 기준 " + control.label(automaticValue))
+        .accessibilityLabel(control.title + " 조절 · AUTO 기준 " + control.label(values[nearest(to: automaticValue)]))
         .accessibilityValue(settings[control].map(control.label) ?? "AUTO")
         .accessibilityIdentifier("exposure-scale-\(control)")
         .accessibilityAdjustableAction { direction in

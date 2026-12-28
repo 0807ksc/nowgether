@@ -510,6 +510,10 @@ extension CaptureTests {
     func testExposureScaleTapDragAndReset() {
         continueAfterFailure = false
         let app = XCUIApplication()
+        #if targetEnvironment(simulator)
+        app.launchEnvironment["NOW_AUTO_SECONDS"] = "0.033"
+        app.launchEnvironment["NOW_AUTO_ISO"] = "497"
+        #endif
         app.launch()
         openCameraIfNeeded(app)
 
@@ -518,18 +522,29 @@ extension CaptureTests {
         let arc = app.descendants(matching: .any)["exposure-scale-shutter"]
         XCTAssertTrue(arc.waitForExistence(timeout: 5))
         XCTAssertEqual(arc.value as? String, "AUTO")
-        let arcCenter = app.buttons["1/60"].frame.midX
-        let arcOption = app.buttons["1/125"]
-        XCTAssertGreaterThan(arcOption.frame.midX, arcCenter + 30)
-        arcOption.tap()
-        waitForPosition(of: arcOption, coordinate: \.midX, near: arcCenter)
-        XCTAssertEqual(arc.value as? String, "1/125")
+        let arcCenter = arc.frame.midX
+        let ticks = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "1/"))
+        guard let option = ticks.allElementsBoundByIndex.filter({
+            $0.isHittable && abs($0.frame.midX - arcCenter) > 30
+        }).min(by: { abs($0.frame.midX - arcCenter) < abs($1.frame.midX - arcCenter) }) else {
+            return XCTFail("Missing adjacent shutter speed")
+        }
+        let speed = option.label
+        let right = option.frame.midX > arcCenter
+        app.buttons[speed].tap()
+        waitForPosition(of: app.buttons[speed], coordinate: \.midX, near: arcCenter)
+        XCTAssertEqual(arc.value as? String, speed)
 
-        let leftStart = arc.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.22))
-        let leftEnd = arc.coordinate(withNormalizedOffset: CGVector(dx: 0.30, dy: 0.22))
-        leftStart.press(forDuration: 0.05, thenDragTo: leftEnd, withVelocity: .fast, thenHoldForDuration: 0)
-        XCTAssertNotEqual(arc.value as? String, "1/125")
-        XCTAssertNotEqual(arc.value as? String, "AUTO")
+        // Drag back toward the original value, even at the end of the range.
+        let startPoint = arc.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.22))
+        let endPoint = arc.coordinate(withNormalizedOffset: CGVector(dx: right ? 0.75 : 0.25, dy: 0.22))
+        startPoint.press(forDuration: 0.05, thenDragTo: endPoint, withVelocity: .fast, thenHoldForDuration: 0)
+        let released = arc.value as? String
+        XCTAssertTrue(released?.hasPrefix("1/") == true)
+        XCTAssertNotEqual(released, speed)
+        shutter.tap()
+        shutter.tap()
+        XCTAssertEqual(arc.value as? String, released)
 
         app.buttons["exposure-iso"].tap()
         let wheel = app.descendants(matching: .any)["exposure-scale-iso"]
@@ -552,15 +567,20 @@ extension CaptureTests {
             XCTFail("The AUTO ISO dial should show a neighboring value")
             return
         }
-        wheelOption.tap()
+        let expectedISO = wheelOption.label
+        let dragDown = wheelOption.frame.midY > wheelCenter
+        app.buttons[expectedISO].tap()
+        waitForPosition(of: app.buttons[expectedISO], coordinate: \.midY, near: wheelCenter)
+        XCTAssertEqual(wheel.value as? String, expectedISO)
         let tappedISO = Int(wheel.value as? String ?? "") ?? 0
         XCTAssertGreaterThan(tappedISO, 0)
         XCTAssertNotEqual(String(tappedISO), automaticISO)
 
-        let downStart = wheel.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.28))
-        let downEnd = wheel.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.78))
+        let downStart = wheel.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: dragDown ? 0.28 : 0.78))
+        let downEnd = wheel.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: dragDown ? 0.78 : 0.28))
         downStart.press(forDuration: 0.05, thenDragTo: downEnd, withVelocity: .slow, thenHoldForDuration: 0)
         let isoValue = (wheel.value as? String).flatMap(Int.init) ?? 0
+        XCTAssertGreaterThan(isoValue, 0)
         XCTAssertNotEqual(isoValue, tappedISO)
 
         app.buttons["자동"].tap()
