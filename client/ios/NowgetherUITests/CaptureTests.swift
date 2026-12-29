@@ -559,29 +559,33 @@ extension CaptureTests {
                       "The dial should expose the actual automatic ISO reading")
         let numericTicks = app.buttons.matching(NSPredicate(format: "label MATCHES %@", "^[0-9]+$"))
         let visibleTicks = numericTicks.allElementsBoundByIndex.filter(\.isHittable)
-        let wheelCenter = centeredTick.frame.midY
+        let wheelCenter = centeredTick.frame.midX
+        XCTAssertEqual(wheelCenter, arcCenter, accuracy: 4)
         let wheelOption = visibleTicks
             .filter { $0.label != centeredTick.label }
-            .min(by: { abs($0.frame.midY - wheelCenter) < abs($1.frame.midY - wheelCenter) })
+            .min(by: { abs($0.frame.midX - wheelCenter) < abs($1.frame.midX - wheelCenter) })
         guard let wheelOption else {
             XCTFail("The AUTO ISO dial should show a neighboring value")
             return
         }
         let expectedISO = wheelOption.label
-        let dragDown = wheelOption.frame.midY > wheelCenter
+        let dragRight = wheelOption.frame.midX > wheelCenter
         app.buttons[expectedISO].tap()
-        waitForPosition(of: app.buttons[expectedISO], coordinate: \.midY, near: wheelCenter)
+        waitForPosition(of: app.buttons[expectedISO], coordinate: \.midX, near: wheelCenter)
         XCTAssertEqual(wheel.value as? String, expectedISO)
         let tappedISO = Int(wheel.value as? String ?? "") ?? 0
         XCTAssertGreaterThan(tappedISO, 0)
         XCTAssertNotEqual(String(tappedISO), automaticISO)
 
-        let downStart = wheel.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: dragDown ? 0.28 : 0.78))
-        let downEnd = wheel.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: dragDown ? 0.78 : 0.28))
-        downStart.press(forDuration: 0.05, thenDragTo: downEnd, withVelocity: .slow, thenHoldForDuration: 0)
+        let isoStart = wheel.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.22))
+        let isoEnd = wheel.coordinate(withNormalizedOffset: CGVector(dx: dragRight ? 0.75 : 0.25, dy: 0.22))
+        isoStart.press(forDuration: 0.05, thenDragTo: isoEnd, withVelocity: .slow, thenHoldForDuration: 0)
         let isoValue = (wheel.value as? String).flatMap(Int.init) ?? 0
         XCTAssertGreaterThan(isoValue, 0)
         XCTAssertNotEqual(isoValue, tappedISO)
+        app.buttons["exposure-iso"].tap()
+        app.buttons["exposure-iso"].tap()
+        XCTAssertEqual(wheel.value as? String, String(isoValue))
 
         app.buttons["자동"].tap()
         XCTAssertEqual(wheel.value as? String, "AUTO")
