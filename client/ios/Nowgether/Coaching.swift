@@ -284,7 +284,7 @@ struct CoachingOverlay: View {
             return exposure.mode == "M" ? "ISO와 셔터는 유지하고 사진 밝기만 보정해요." : "피사체가 어두울 때 자동 노출 여유를 확인해요."
         case .aperture:
             if hint.hasPrefix("조리개") || hint.hasPrefix("심도 효과") { return hint }
-            return "탭한 초점 주변에만 가상 흐림 효과를 적용해요."
+            return "ƒ값을 낮추면 더 밝아지고 배경이 흐려져요."
         case .shutter:
             if hint.hasPrefix("셔터") { return hint }
             return "자동 셔터는 움직임과 흔들림을 함께 고려해요."
