@@ -49,3 +49,13 @@ node tools/check-storage-qa.cjs < storage-qa-results.json
 ```sh
 node --test tools/check-storage-qa.test.cjs
 ```
+
+## 코칭 응답성 별도 판정
+
+동일 장면에서 셔터 탭부터 저장본을 열 수 있을 때까지 밀리초로 측정한다. 로컬 JSON 객체에 코칭을 켠 `coachOn`과 끈 `coachOff` 두 배열만 넣는다. 각 배열에는 측정값 20개를 넣는다. 누락된 값을 0으로 채우거나 실패한 시도를 제외하지 않는다. 측정이 불가능하면 결함을 기록하고 판정을 보류한다.
+
+```sh
+node tools/check-storage-qa.cjs --response < response.json
+```
+
+각 배열을 오름차순으로 정렬한 19번째 값이 모두 2,000ms 이하여야 통과한다. 초과하면 효과와 분석을 하나씩 끄고 재측정한다. 이 판정은 100회 저장 신뢰성 검사와 별도로 기록한다.
