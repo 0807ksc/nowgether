@@ -980,7 +980,7 @@ struct CameraScreen: View {
     var body: some View {
         VStack(spacing: 8) {
             if let limits = camera.exposureCapabilities {
-                ModeDial(limits: limits, reading: camera.meteredExposure, settings: $exposure, selected: $selectedControl)
+                ModeSelector(limits: limits, reading: camera.meteredExposure, settings: $exposure, selected: $selectedControl)
                     .disabled(camera.busy)
                     .task(id: exposure) { await camera.meter(exposure, limits: limits) }
             } else {
@@ -1235,22 +1235,22 @@ extension Camera {
     }
 }
 
-private struct ModeDial: View {
+private struct ModeSelector: View {
     let limits: ExposureCapabilities
     let reading: MeteredExposure
     @Binding var settings: ExposureSettings
     @Binding var selected: ExposureControl?
-    @GestureState private var shift: CGFloat = 0
+    @Namespace private var focus
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    private let modes = ["M", "AUTO", "S", "ISO 고정"]
-    private var current: Int { modes.firstIndex(of: settings.mode) ?? 1 }
+    private let modes = ["M", "AUTO", "S"]
+    private var current: Int { settings.iso != nil ? 0 : (settings.seconds == nil ? 1 : 2) }
 
     private func move(_ delta: Int) {
-        guard delta != 0 else { return }
-        let mode = modes[(current + delta + modes.count) % modes.count]
+        guard modes.indices.contains(current + delta) else { return }
+        let mode = modes[current + delta]
         var next = settings
         for item in [ExposureControl.iso, .shutter] {
-            let lock = mode == "M" || (item == .iso ? mode == "ISO 고정" : mode == "S")
+            let lock = mode == "M" || (item == .shutter && mode == "S")
             let value = reading.value(for: item)
             next[item] = lock ? (settings[item] ?? item.values(in: limits).min { abs($0 - value) < abs($1 - value) }) : nil
         }
@@ -1261,34 +1261,32 @@ private struct ModeDial: View {
     }
 
     var body: some View {
-        ZStack {
-            HStack(spacing: 7) {
-                ForEach(0..<51, id: \.self) { tick in
-                    Rectangle().frame(width: 1, height: tick % 5 == 0 ? 8 : 4)
-                }
-            }.frame(width: 300).foregroundStyle(.secondary).offset(x: shift.truncatingRemainder(dividingBy: 40), y: 16)
-            ForEach(-2...2, id: \.self) { step in
-                let name = modes[(current + step + modes.count) % modes.count]
-                let x = CGFloat(step) * 94 + shift
-                Text(name).font(.headline.bold())
-                    .foregroundStyle(step == 0 ? Color.mint : .white)
-                    .opacity(max(0, 1 - Double(abs(x)) / 165))
-                    .frame(width: 90, height: 44).contentShape(Rectangle())
-                    .onTapGesture { move(step) }
-                    .accessibilityIdentifier(step == 0 ? "exposureMode" : "mode-\(name)")
-                    .accessibilityHidden(abs(step) > 1)
-                    .offset(x: x, y: -5)
+        HStack(spacing: 0) {
+            ForEach(modes.indices, id: \.self) { index in
+                let active = index == current
+                Text(modes[index])
+                    .font(.headline.bold())
+                    .foregroundStyle(active ? Color.mint : .white.opacity(0.68))
+                    .frame(width: 76, height: 44)
+                    .overlay(alignment: .bottom) {
+                        if active {
+                            Capsule().fill(.mint).frame(width: 32, height: 3)
+                                .matchedGeometryEffect(id: "selection", in: focus)
+                                .accessibilityHidden(true)
+                        }
+                    }
+                    .contentShape(Rectangle())
+                    .onTapGesture { move(index - current) }
+                    .accessibilityIdentifier(active ? "exposureMode" : "mode-\(modes[index])")
+                    .accessibilityAddTraits(active ? .isSelected : [])
             }
-            Capsule().fill(.mint).frame(width: 3, height: 11).offset(y: 16)
         }
-        .frame(maxWidth: .infinity).frame(height: 48).clipped()
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: current)
         .contentShape(Rectangle())
-        .gesture(DragGesture(minimumDistance: 8).updating($shift) { drag, value, _ in
-            value = min(94, max(-94, drag.translation.width))
-        }.onEnded { drag in
-            if abs(drag.translation.width) > 35 { move(drag.translation.width < 0 ? 1 : -1) }
+        .simultaneousGesture(DragGesture(minimumDistance: 12).onEnded { drag in
+            let dx = drag.translation.width
+            if abs(dx) > max(30, abs(drag.translation.height)) { move(dx < 0 ? 1 : -1) }
         })
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: shift == 0)
         .disabled(ExposureControl.iso.values(in: limits).isEmpty || ExposureControl.shutter.values(in: limits).isEmpty)
     }
 }

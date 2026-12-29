@@ -369,7 +369,13 @@ extension CaptureTests {
         let preview = app.otherElements["focus-preview"]
         XCTAssertLessThan(app.buttons["exposure-aperture"].frame.midX, app.buttons["exposure-iso"].frame.midX)
         XCTAssertLessThan(app.buttons["exposure-iso"].frame.midX, app.buttons["exposure-shutter"].frame.midX)
+        let autoX = mode.frame.midX
+        let shutterX = app.staticTexts["mode-S"].frame.midX
+        XCTAssertLessThan(shutterX - autoX, 94)
+        XCTAssertFalse(app.staticTexts["ISO 고정"].exists)
         mode.swipeLeft()
+        XCTAssertEqual(mode.frame.midX, shutterX, accuracy: 1)
+        XCTAssertEqual(app.staticTexts["mode-AUTO"].frame.midX, autoX, accuracy: 1)
         XCTAssertEqual(mode.label, "S")
         mode.swipeRight()
         XCTAssertEqual(mode.label, "AUTO")
