@@ -122,6 +122,9 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
     private var active = false
     private var attempt = 0
     // These two values are accessed on the session queue.
+    // Session queue only. Virtual cameras support automatic switching but not custom exposure.
+    private var automaticInput: AVCaptureDeviceInput?
+    private var manualInput: AVCaptureDeviceInput?
     private var appliedZoom: CGFloat = 1
     private var pinchStartZoom: CGFloat?
 
@@ -238,6 +241,13 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
                     session.beginConfiguration()
                     session.sessionPreset = .photo
                     session.addInput(input)
+                    automaticInput = input
+                    if input.device.isVirtualDevice, !input.device.isExposureModeSupported(.custom),
+                       let wide = input.device.constituentDevices.first(where: {
+                           $0.deviceType == .builtInWideAngleCamera && $0.isExposureModeSupported(.custom)
+                       }) {
+                        manualInput = try? AVCaptureDeviceInput(device: wide)
+                    }
                     guard session.canAddOutput(output) else {
                         session.removeInput(input)
                         session.commitConfiguration()
@@ -248,7 +258,7 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
                     session.commitConfiguration()
                 }
                 if !session.isRunning { session.startRunning() }
-                let capabilities = (session.inputs.first as? AVCaptureDeviceInput).map {
+                let capabilities = (manualInput ?? automaticInput).map {
                     ExposureCapabilities(device: $0.device, output: self.output)
                 }
                 let result: State = session.isInterrupted ? .interrupted : (session.isRunning ? .ready : .failed)
@@ -353,6 +363,34 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
             }
         }
         return stops.map { $0 / reference }
+    }
+
+    private func prepareInput(for settings: ExposureSettings) -> Bool {
+        guard let active = session.inputs.first as? AVCaptureDeviceInput,
+              let target = settings.needsCustomExposure ? (manualInput ?? automaticInput) : automaticInput
+        else { return false }
+        if active === target { return true }
+        guard pending == nil, waitingForExposure == nil else { return false }
+        session.beginConfiguration()
+        session.removeInput(active)
+        guard session.canAddInput(target) else {
+            if session.canAddInput(active) { session.addInput(active) }
+            session.commitConfiguration()
+            return false
+        }
+        session.addInput(target)
+        session.commitConfiguration()
+        pinchStartZoom = nil
+        applyZoom(appliedZoom)
+        let stops = availableStops()
+        let zoom = appliedZoom
+        DispatchQueue.main.async {
+            self.lensStops = stops
+            self.zoomFactor = zoom
+            self.clearFocus()
+            self.refreshMeteredExposure()
+        }
+        return true
     }
 
     private func rearInput() -> AVCaptureDeviceInput? {
@@ -494,7 +532,7 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
         }
         #else
         queue.async { [self] in
-            guard session.isRunning, !session.isInterrupted else { return finish(nil) }
+            guard session.isRunning, !session.isInterrupted, prepareInput(for: exposure) else { return finish(nil) }
             let settings = AVCapturePhotoSettings(format: [AVVideoCodecKey: AVVideoCodecType.jpeg])
             guard let lens = (session.inputs.first as? AVCaptureDeviceInput)?.device else { return finish(nil) }
             let limits = ExposureCapabilities(device: lens, output: output)
@@ -1143,9 +1181,15 @@ extension Camera {
         repeat {
             guard !Task.isCancelled, attempt == ticket, state == .ready else { return }
             if !busy {
-                let ok = await withCheckedContinuation { continuation in
+                let ok: Bool = await withCheckedContinuation { continuation in
                     queue.async(execute: DispatchWorkItem { [self] in
-                        continuation.resume(returning: configureExposure(settings, limits))
+                        guard prepareInput(for: settings),
+                              let input = session.inputs.first as? AVCaptureDeviceInput else {
+                            continuation.resume(returning: false)
+                            return
+                        }
+                        let current = ExposureCapabilities(device: input.device, output: output)
+                        continuation.resume(returning: configureExposure(settings, current))
                     })
                 }
                 guard !Task.isCancelled, attempt == ticket else { return }
