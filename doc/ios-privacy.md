@@ -11,4 +11,6 @@
 
 `client/ios/Nowgether/PrivacyInfo.xcprivacy`는 추적과 수집 데이터가 없음을 선언한다. 앱은 `ProcessInfo.systemUptime`을 프레임 처리 간격 제한과 앱 내 조작 경과 시간 계산에만 사용하므로 Required Reason API의 `SystemBootTime` 항목에 `35F9.1`을 기록한다. 이 값은 앱 밖으로 전송하지 않는다.
 
+촬영 코칭 스위치는 앱 전용 UserDefaults에 `coachEnabled` 값만 저장한다. SwiftUI의 `@AppStorage`와 설정 앱이 같은 설정을 읽도록 [Apple의 사용 사유](https://developer.apple.com/documentation/bundleresources/app-privacy-configuration/nsprivacyaccessedapitypes/nsprivacyaccessedapitypereasons)에 따라 `UserDefaults`에 `CA92.1`을 선언한다. 다른 앱의 설정은 읽지 않는다.
+
 검증은 iPhone 17 Pro 한 대에서 `tools/test-ios-single-simulator.sh` 전체 suite를 실행한다. Release 앱 번들에 `PrivacyInfo.xcprivacy`가 포함되고, 촬영·재실행·보관함 열기가 통과하는지 확인한다. 시뮬레이터 검증은 실기기 네트워크 관찰을 대신하지 않는다. 실기기의 외부 전송 0건 측정은 [#48 통합 검수](https://github.com/0807ksc/nowgether/issues/48)에서 별도로 기록한다.
