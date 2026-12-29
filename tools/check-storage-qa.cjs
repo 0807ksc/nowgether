@@ -84,7 +84,29 @@ function checkStorageQa(input) {
     };
 }
 
+function checkResponseQa(input) {
+    const modes = ['coachOn', 'coachOff'];
+    if (!hasKeys(input, modes)) {
+        throw new Error('응답성 기록에는 coachOn, coachOff만 있어야 합니다.');
+    }
+    const p95Ms = {};
+    for (const mode of modes) {
+        const times = input[mode];
+        if (!Array.isArray(times) || times.length !== 20 ||
+            !times.every(ms => Number.isFinite(ms) && ms >= 0)) {
+            throw new Error(`${mode}에 0 이상의 밀리초 측정값 20개가 필요합니다.`);
+        }
+        p95Ms[mode] = [...times].sort((a, b) => a - b)[Math.ceil(times.length * 0.95) - 1];
+    }
+    return { pass: modes.every(mode => p95Ms[mode] <= MAX_P95_MS), p95Ms };
+}
+
 function run() {
+    const args = process.argv.slice(2);
+    if (args.length > 1 || (args.length === 1 && args[0] !== '--response')) {
+        console.error('사용법: node tools/check-storage-qa.cjs [--response]');
+        return 2;
+    }
     let input;
     try {
         input = JSON.parse(readFileSync(0, 'utf8'));
@@ -95,7 +117,7 @@ function run() {
 
     let result;
     try {
-        result = checkStorageQa(input);
+        result = args.length ? checkResponseQa(input) : checkStorageQa(input);
     } catch (error) {
         console.error(error.message);
         return 2;

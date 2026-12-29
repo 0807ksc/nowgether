@@ -133,3 +133,24 @@ test('CLI distinguishes passing, failing, and invalid results', () => {
         assert.doesNotMatch(invalid.stderr, /redact-me/);
     }
 });
+
+test('response CLI checks each coaching condition independently at nearest rank 19', () => {
+    const run = (data, flag = '--response') => spawnSync(process.execPath,
+        [path.join(__dirname, 'check-storage-qa.cjs'), flag],
+        { input: JSON.stringify(data), encoding: 'utf8' });
+    const data = { coachOn: [4000, 2000, ...Array(18).fill(950)], coachOff: Array(20).fill(900) };
+    const result = run(data);
+    assert.equal(result.status, 0);
+    assert.deepEqual(JSON.parse(result.stdout).p95Ms, { coachOn: 2000, coachOff: 900 });
+    data.coachOn[1] = 2001;
+    assert.equal(run(data).status, 1);
+    assert.equal(run({ coachOn: data.coachOff, coachOff: data.coachOn }).status, 1);
+    assert.equal(run(data, '--unknown').status, 2);
+    for (const value of [null, -1, '900']) {
+        data.coachOn[1] = value;
+        assert.equal(run(data).status, 2);
+    }
+    data.coachOn = Array(19).fill(900);
+    assert.equal(run(data).status, 2);
+    assert.equal(run({ coachOn: data.coachOff }).status, 2);
+});
