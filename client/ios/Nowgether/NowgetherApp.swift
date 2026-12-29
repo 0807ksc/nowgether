@@ -214,6 +214,7 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
         activeExposure = ExposureCapabilities(customExposure: true, minISO: 25, maxISO: 1600,
             minSeconds: 0.000125, maxSeconds: 0.25, minBias: -3, maxBias: 3, depthDelivery: false)
         #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-simulateLensStops") { lensStops = [0.5, 1, 2.5] }
         switch ProcessInfo.processInfo.environment["NOW_CAMERA_ACCESS"] {
         case "denied": state = .denied
         case "restricted": state = .restricted
@@ -328,6 +329,11 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
                 return
             }
             guard scale.isFinite, scale > 0 else { return }
+            #if !targetEnvironment(simulator)
+            if pinchStartZoom == nil, let lens = (session.inputs.first as? AVCaptureDeviceInput)?.device {
+                appliedZoom = lens.videoZoomFactor / wideReference(lens)
+            }
+            #endif
             let start = pinchStartZoom ?? appliedZoom
             pinchStartZoom = start
             applyZoom(start * scale)
@@ -409,20 +415,27 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
         let ticket = attempt
         queue.async { [self] in
             pinchStartZoom = nil
-            applyZoom(factor)
-            publishZoom(ticket)
+            applyZoom(factor, smooth: true)
+            publishZoom(ticket, smooth: true)
         }
     }
 
-    private func applyZoom(_ requested: CGFloat) {
+    private func applyZoom(_ requested: CGFloat, smooth: Bool = false) {
         #if targetEnvironment(simulator)
-        appliedZoom = min(max(requested, 1), 5)
+        appliedZoom = min(max(requested, ProcessInfo.processInfo.arguments.contains("-simulateLensStops") ? 0.5 : 1), 5)
         #else
         guard let lens = (session.inputs.first as? AVCaptureDeviceInput)?.device else { return }
         do {
             try lens.lockForConfiguration()
             defer { lens.unlockForConfiguration() }
             let target = min(max(requested * wideReference(lens), lens.minAvailableVideoZoomFactor), lens.maxAvailableVideoZoomFactor)
+            if lens.isRampingVideoZoom { lens.cancelVideoZoomRamp() }
+            if smooth && lens.videoZoomFactor != target {
+                lens.ramp(toVideoZoomFactor: target, withRate: 4.5)
+                // Show the destination immediately. Capture reads the live hardware factor.
+                appliedZoom = target / wideReference(lens)
+                return
+            }
             if lens.videoZoomFactor != target { lens.videoZoomFactor = target }
             appliedZoom = lens.videoZoomFactor / wideReference(lens)
         } catch {
@@ -431,11 +444,16 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
         #endif
     }
 
-    private func publishZoom(_ ticket: Int) {
+    private func publishZoom(_ ticket: Int, smooth: Bool = false) {
         let zoom = appliedZoom
         DispatchQueue.main.async {
             guard self.state == .ready, self.attempt == ticket, self.zoomFactor != zoom else { return }
+            #if targetEnvironment(simulator)
+            let duration = abs(log2(Double(zoom / self.zoomFactor))) / 4.5
+            withAnimation(smooth ? .linear(duration: duration) : nil) { self.zoomFactor = zoom }
+            #else
             self.zoomFactor = zoom
+            #endif
         }
     }
 
