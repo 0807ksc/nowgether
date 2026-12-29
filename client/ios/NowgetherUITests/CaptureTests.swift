@@ -589,12 +589,17 @@ extension CaptureTests {
 
         app.buttons["자동"].tap()
         XCTAssertEqual(wheel.value as? String, "AUTO")
-        let resetAutomaticISO = wheel.label
-            .components(separatedBy: "AUTO 기준 ")
-            .last?
-            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        XCTAssertTrue(app.buttons[resetAutomaticISO].waitForExistence(timeout: 3),
-                      "AUTO should return to the current metered ISO value")
+        // Metering can change between unlocking ISO and the next UI snapshot.
+        let aligned = NSPredicate { _, _ in
+            guard wheel.exists, wheel.value as? String == "AUTO",
+                  let reference = wheel.label.components(separatedBy: "AUTO 기준 ").last,
+                  Int(reference) != nil else { return false }
+            let tick = app.buttons[reference]
+            return tick.exists && abs(tick.frame.midX - arcCenter) < 4
+        }
+        let restored = XCTNSPredicateExpectation(predicate: aligned, object: wheel)
+        XCTAssertEqual(XCTWaiter.wait(for: [restored], timeout: 5), .completed,
+                       "AUTO must center the current ISO reference")
         XCTAssertFalse(shutter.label.contains("AUTO"))
 
         app.buttons["exposure-aperture"].tap()
