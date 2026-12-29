@@ -378,6 +378,17 @@ final class CaptureTests: XCTestCase {
 }
 
 extension CaptureTests {
+    #if targetEnvironment(simulator)
+    func testAuthorizedLaunchOpensCamera() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-authorizedCameraLaunch"]
+        app.launch()
+        XCTAssertTrue(app.otherElements["focus-preview"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["카메라 열기"].exists)
+        XCTAssertTrue(app.buttons["촬영"].isEnabled)
+    }
+    #endif
+
     func testExposureModes() {
         let app = XCUIApplication()
         app.launch()

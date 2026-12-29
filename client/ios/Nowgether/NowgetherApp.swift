@@ -5,6 +5,10 @@ import CoreImage
 
 @main
 struct NowgetherApp: App {
+    #if DEBUG
+    static let entry = ProcessInfo.processInfo.systemUptime
+    init() { _ = Self.entry }
+    #endif
     var body: some Scene {
         WindowGroup { CameraScreen() }
     }
@@ -104,9 +108,20 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
     let coaching = CoachingMeter()
     let session = AVCaptureSession()
     private let output = AVCapturePhotoOutput()
-    private let queue = DispatchQueue(label: "nowgether.camera")
+    private let queue = DispatchQueue(label: "nowgether.camera", qos: .userInitiated)
     enum State { case idle, denied, restricted, starting, ready, interrupted, failed }
     @Published var state = State.idle
+
+    override init() {
+        super.init()
+        #if targetEnvironment(simulator)
+        if ProcessInfo.processInfo.arguments.contains("-authorizedCameraLaunch") { resume() }
+        #else
+        if AVCaptureDevice.authorizationStatus(for: .video) == .authorized {
+            resume()
+        }
+        #endif
+    }
     @Published var busy = false
     @Published var shots = [Shot]()
     private var activeExposure: ExposureCapabilities?
@@ -208,6 +223,7 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
     }
 
     func resume() {
+        if active && (state == .ready || state == .starting) { return }
         active = true
         attempt += 1
         #if targetEnvironment(simulator)
@@ -229,7 +245,11 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
         case .notDetermined:
             state = .starting
             AVCaptureDevice.requestAccess(for: .video) { [weak self] _ in
-                DispatchQueue.main.async { if self?.active == true { self?.resume() } }
+                DispatchQueue.main.async {
+                    guard let self, self.active, self.state == .starting else { return }
+                    self.state = .idle
+                    self.resume()
+                }
             }
         case .restricted: state = .restricted
         case .denied: state = .denied
@@ -660,6 +680,24 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
 struct Preview: UIViewRepresentable {
     final class Surface: UIView {
         override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
+        #if DEBUG
+        private var observation: NSKeyValueObservation?
+        private static var recorded = false
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            guard window != nil, !Self.recorded else { observation = nil; return }
+            observation = (layer as! AVCaptureVideoPreviewLayer).observe(\.isPreviewing, options: [.initial, .new]) { [weak self] _, change in
+                guard change.newValue == true else { return }
+                DispatchQueue.main.async {
+                    guard let self, self.window != nil, !Self.recorded else { return }
+                    Self.recorded = true
+                    let ms = Int((ProcessInfo.processInfo.systemUptime - NowgetherApp.entry) * 1000)
+                    print("Nowgether first preview (app init to previewing): \(ms) ms")
+                    self.observation = nil
+                }
+            }
+        }
+        #endif
     }
     let camera: Camera
     func makeUIView(context: Context) -> Surface {
@@ -940,13 +978,14 @@ private struct RecentComparison: View {
 
 private struct ComparisonImage: View {
     let shot: Shot
+    var compact = false
     @State private var thumbnail: UIImage?
 
     var body: some View {
-        Color.black.aspectRatio(3.0 / 4, contentMode: .fit)
+        Color.black.aspectRatio(compact ? 1 : 3.0 / 4, contentMode: .fit)
             .overlay {
                 if let thumbnail {
-                    Image(uiImage: thumbnail).resizable().scaledToFit()
+                    Image(uiImage: thumbnail).resizable().aspectRatio(contentMode: compact ? .fill : .fit)
                         .accessibilityLabel("비교 사진")
                 }
             }
@@ -954,12 +993,13 @@ private struct ComparisonImage: View {
             .task(id: shot.id) {
                 thumbnail = nil
                 let url = shot.file
+                let maximumSize = compact ? 160 : 840
                 let image = await Task.detached(priority: .userInitiated) {
                     guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil as UIImage? }
                     let options: [CFString: Any] = [
                         kCGImageSourceCreateThumbnailFromImageAlways: true,
                         kCGImageSourceCreateThumbnailWithTransform: true,
-                        kCGImageSourceThumbnailMaxPixelSize: 840
+                        kCGImageSourceThumbnailMaxPixelSize: maximumSize
                     ]
                     return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
                         .map { UIImage(cgImage: $0) }
@@ -989,7 +1029,7 @@ struct CameraScreen: View {
         switch selectedControl {
         case .iso: return "눈금을 좌우로 밀거나 감도를 누르세요"
         case .bias: return exposure.mode == "M" ? "ISO·셔터 유지 · 사진 밝기 보정" : "위아래로 밀어 밝기를 조절하세요"
-        case .aperture: return "숫자가 작을수록 초점 주변 배경이 흐려져요"
+        case .aperture: return "ƒ값이 작을수록 밝아지고 배경이 흐려져요"
         case .shutter: return "눈금을 좌우로 밀거나 셔터 속도를 누르세요"
         case nil: return "피사체를 탭해 초점 잡기  ·  두 손가락으로 확대"
         }
@@ -1026,7 +1066,7 @@ struct CameraScreen: View {
                             .buttonStyle(.borderedProminent).tint(.mint).foregroundStyle(.black)
                             .controlSize(.large)
                     }
-                case .starting: ProgressView()
+                case .starting: Color.black
                 case .interrupted: Text("카메라 사용이 잠시 중단됐어요.")
                 case .ready:
                     FocusPreview(camera: camera, exposure: $exposure, coachingBrightness: selectedControl == .bias)
@@ -1088,8 +1128,8 @@ struct CameraScreen: View {
             HStack {
                 Button { album = true } label: {
                     Group {
-                        if let shot = camera.shots.first, let photo = UIImage(contentsOfFile: shot.file.path) {
-                            Image(uiImage: photo).resizable().scaledToFill()
+                        if let shot = camera.shots.first {
+                            ComparisonImage(shot: shot, compact: true).accessibilityHidden(true)
                         } else {
                             Image(systemName: "photo.on.rectangle").font(.title2)
                         }
@@ -1119,13 +1159,16 @@ struct CameraScreen: View {
         }
         .background(Color.black.ignoresSafeArea()).preferredColorScheme(.dark)
         .onAppear {
-            camera.refresh()
             #if !targetEnvironment(simulator)
             if AVCaptureDevice.authorizationStatus(for: .video) == .authorized && !entered {
                 entered = true
                 camera.resume()
             }
+            #else
+            entered = camera.state == .ready
             #endif
+            // Queue library validation after session startup, never ahead of it.
+            camera.refresh()
         }
         .onChange(of: phase) { value in
             if value == .active && entered && !album { camera.resume() }
