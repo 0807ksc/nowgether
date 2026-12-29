@@ -386,6 +386,13 @@ extension CaptureTests {
         let preview = app.otherElements["focus-preview"]
         XCTAssertLessThan(app.buttons["exposure-aperture"].frame.midX, app.buttons["exposure-iso"].frame.midX)
         XCTAssertLessThan(app.buttons["exposure-iso"].frame.midX, app.buttons["exposure-shutter"].frame.midX)
+        app.staticTexts["mode-A"].tap()
+        XCTAssertEqual(mode.label, "A")
+        XCTAssertTrue(app.buttons["exposure-aperture"].label.contains("ƒ5.6"))
+        XCTAssertTrue(app.buttons["exposure-iso"].label.contains("AUTO"))
+        XCTAssertTrue(app.buttons["exposure-shutter"].label.contains("AUTO"))
+        app.staticTexts["mode-AUTO"].tap()
+        XCTAssertTrue(app.buttons["exposure-aperture"].label.contains("AUTO"))
         let autoX = mode.frame.midX
         let shutterX = app.staticTexts["mode-S"].frame.midX
         XCTAssertLessThan(shutterX - autoX, 94)
@@ -700,6 +707,15 @@ extension CaptureTests {
             XCTAssertEqual(XCTWaiter.wait(for: [sample], timeout: 6), .completed)
         }
         waitForPatch { detail, _ in detail < base.detail * 0.8 }
+        let neutral = try patch()
+        aperture.tap()
+        app.buttons["ƒ4.0"].tap()
+        aperture.tap()
+        waitForPatch { _, brightness in brightness > neutral.brightness * 1.03 }
+        aperture.tap()
+        app.buttons["ƒ8.0"].tap()
+        aperture.tap()
+        waitForPatch { _, brightness in brightness < neutral.brightness * 0.97 }
         app.buttons["전체 자동"].tap()
         waitForPatch { detail, _ in abs(detail - base.detail) < base.detail * 0.05 }
         XCTAssertFalse(app.buttons["exposure-bias"].exists)

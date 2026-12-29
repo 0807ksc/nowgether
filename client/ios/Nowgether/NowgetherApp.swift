@@ -1260,8 +1260,8 @@ private struct ModeSelector: View {
     @Binding var selected: ExposureControl?
     @Namespace private var focus
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    private let modes = ["M", "AUTO", "S"]
-    private var current: Int { settings.iso != nil ? 0 : (settings.seconds == nil ? 1 : 2) }
+    private let modes = ["M", "AUTO", "S", "A"]
+    private var current: Int { modes.firstIndex(of: settings.mode) ?? 0 }
 
     private func move(_ delta: Int) {
         guard modes.indices.contains(current + delta) else { return }
@@ -1272,6 +1272,8 @@ private struct ModeSelector: View {
             let value = reading.value(for: item)
             next[item] = lock ? (settings[item] ?? item.values(in: limits).min { abs($0 - value) < abs($1 - value) }) : nil
         }
+        if mode == "A" { next.virtualAperture = settings.virtualAperture ?? 5.6 }
+        if mode == "AUTO" { next.virtualAperture = nil }
         guard next.mode == mode else { return }
         selected = nil
         settings = next
@@ -1285,7 +1287,7 @@ private struct ModeSelector: View {
                 Text(modes[index])
                     .font(.headline.bold())
                     .foregroundStyle(active ? Color.mint : .white.opacity(0.68))
-                    .frame(width: 76, height: 44)
+                    .frame(maxWidth: 76, minHeight: 44)
                     .overlay(alignment: .bottom) {
                         if active {
                             Capsule().fill(.mint).frame(width: 32, height: 3)
@@ -1305,7 +1307,7 @@ private struct ModeSelector: View {
             let dx = drag.translation.width
             if abs(dx) > max(30, abs(drag.translation.height)) { move(dx < 0 ? 1 : -1) }
         })
-        .disabled(ExposureControl.iso.values(in: limits).isEmpty || ExposureControl.shutter.values(in: limits).isEmpty)
+
     }
 }
 

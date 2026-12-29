@@ -68,14 +68,17 @@ struct ExposureSettings: Equatable {
 
     // Hardware metering applies the bias unless both controls are locked.
     var digitalEV: Double {
+        // Compress the optical two-stop-per-doubling curve to preserve highlights.
+        let apertureEV = virtualAperture.map { 0.75 * log2(5.6 / $0) } ?? 0
         #if targetEnvironment(simulator)
-        var value = bias ?? 0
+        var value = (bias ?? 0) + apertureEV
         if let iso, let seconds, iso > 0, seconds > 0 {
             value += log2((iso / 100) * (seconds * 60))
         }
         return min(3, max(-3, value))
         #else
-        return iso != nil && seconds != nil ? min(3, max(-3, bias ?? 0)) : 0
+        let manualEV = iso != nil && seconds != nil ? (bias ?? 0) : 0
+        return min(3, max(-3, manualEV + apertureEV))
         #endif
     }
 
@@ -100,7 +103,8 @@ struct ExposureSettings: Equatable {
 
     var mode: String {
         if seconds != nil { return iso == nil ? "S" : "M" }
-        return iso == nil ? "AUTO" : "ISO 고정"
+        if iso != nil { return "ISO 고정" }
+        return virtualAperture == nil ? "AUTO" : "A"
     }
 
     enum Target: Equatable {
