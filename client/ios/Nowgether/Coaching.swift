@@ -386,9 +386,9 @@ struct CoachingOverlay: View {
             .foregroundStyle(.white)
             .padding(6).background(.black.opacity(0.78), in: RoundedRectangle(cornerRadius: 16))
             .padding(8)
-            .padding(.bottom, selected == .iso || selected == .bias ? 56 : 0)
+            .padding(.bottom, selected == .bias ? 56 : 0)
             .frame(maxWidth: .infinity, maxHeight: .infinity,
-                   alignment: selected == .iso || selected == .bias ? .bottomTrailing : .topTrailing)
+                   alignment: selected == .bias ? .bottomTrailing : .topTrailing)
             .onChange(of: selected) { control in if control != nil { page = .frame } }
             .onChange(of: camera.focusPoint) { point in
                 if let point { update(point: point, size: geometry.size) }

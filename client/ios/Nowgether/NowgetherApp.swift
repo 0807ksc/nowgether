@@ -969,7 +969,7 @@ struct CameraScreen: View {
 
     private var instruction: String {
         switch selectedControl {
-        case .iso: return "위아래로 밀어 감도를 조절하세요"
+        case .iso: return "눈금을 좌우로 밀거나 감도를 누르세요"
         case .bias: return exposure.mode == "M" ? "ISO·셔터 유지 · 사진 밝기 보정" : "위아래로 밀어 밝기를 조절하세요"
         case .aperture: return "숫자가 작을수록 초점 주변 배경이 흐려져요"
         case .shutter: return "눈금을 좌우로 밀거나 셔터 속도를 누르세요"
@@ -1027,7 +1027,6 @@ struct CameraScreen: View {
                                             .font(.subheadline.bold()).frame(minWidth: 72, minHeight: 44)
                                             .foregroundStyle(.mint)
                                     }
-                                    .frame(width: control == .shutter || control == .aperture ? nil : 108)
                                     .padding(.vertical, 6)
                                     .background(.black.opacity(0.76), in: RoundedRectangle(cornerRadius: 18))
                                     .frame(maxWidth: .infinity, alignment: .center)
@@ -1372,10 +1371,6 @@ private struct ExposureScale: View {
     @State private var feedback = UISelectionFeedbackGenerator()
 
     private let arcStep = 24.0 / 486
-    private let wheelStep = 0.40
-    private let wheelStride = 34.0
-
-    private var vertical: Bool { control != .shutter && control != .aperture }
     private var accent: Color { control != .shutter ? .mint : Color(red: 0.79, green: 0.71, blue: 1) }
     private var index: Int { nearest(to: settings[control] ?? automaticValue) }
 
@@ -1385,30 +1380,17 @@ private struct ExposureScale: View {
             let offset = position ?? Double(index)
             let baseline = nearest(to: automaticValue)
             ZStack {
-                if vertical {
-                    Capsule()
-                        .fill(accent.opacity(0.16))
-                        .frame(width: 90, height: 34)
-                        .position(x: size.width / 2, y: size.height / 2)
-                        .accessibilityHidden(true)
-                }
                 ForEach(values.indices, id: \.self) { i in
                     let relative = Double(i) - offset
-                    if vertical {
-                        if abs(relative) < 2.8 {
-                            wheelLabel(i, relative: relative, size: size)
-                        }
-                    } else if abs(relative) < 8.5 {
+                    if abs(relative) < 8.5 {
                         arcMark(i, relative: relative, baseline: baseline, size: size)
                     }
                 }
-                if !vertical {
-                    Capsule().fill(accent)
-                        .frame(width: 3, height: 26)
-                        .position(x: size.width / 2, y: 23)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                }
+                Capsule().fill(accent)
+                    .frame(width: 3, height: 26)
+                    .position(x: size.width / 2, y: 23)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
             }
             .frame(width: size.width, height: size.height)
             .clipped()
@@ -1417,7 +1399,7 @@ private struct ExposureScale: View {
                 .onChanged { drag in dragChanged(drag, width: size.width) }
                 .onEnded { _ in dragEnded() })
         }
-        .frame(width: vertical ? 108 : nil, height: vertical ? 132 : 100)
+        .frame(height: 100)
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(control.title + " 조절 · AUTO 기준 " + control.label(values[nearest(to: automaticValue)]))
@@ -1435,25 +1417,6 @@ private struct ExposureScale: View {
         .onChange(of: values) { _ in resetMotion() }
         .onChange(of: isEnabled) { if !$0 { resetMotion() } }
         .onDisappear { resetMotion() }
-    }
-
-    private func wheelLabel(_ i: Int, relative: Double, size: CGSize) -> some View {
-        let angle = relative * wheelStep
-        let depth = cos(angle)
-        return Button { choose(i) } label: {
-            Text(control.label(values[i]))
-                .font(.subheadline.monospacedDigit().weight(i == index ? .bold : .medium))
-                .frame(width: 84, height: 34)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .foregroundStyle(i == index ? accent : .white)
-        .rotation3DEffect(.radians(angle), axis: (x: 1, y: 0, z: 0), perspective: 0.35)
-        .scaleEffect(0.70 + 0.30 * depth)
-        .opacity(depth * depth)
-        .position(x: size.width / 2, y: size.height / 2 - sin(angle) * wheelStride / wheelStep)
-        .zIndex(depth)
-        .accessibilityHidden(abs(relative) > 1.7)
     }
 
     private func arcMark(_ i: Int, relative: Double, baseline: Int, size: CGSize) -> some View {
@@ -1507,14 +1470,14 @@ private struct ExposureScale: View {
     }
 
     private func travel(_ translation: CGSize, width: CGFloat) -> Double {
-        vertical ? translation.height / wheelStride : -translation.width / max(1, width * 24 / 390)
+        -translation.width / max(1, width * 24 / 390)
     }
 
     private func dragChanged(_ drag: DragGesture.Value, width: CGFloat) {
         if dragOrigin == nil {
             let horizontal = abs(drag.translation.width)
             let verticalDistance = abs(drag.translation.height)
-            guard vertical ? verticalDistance > horizontal : horizontal > verticalDistance else { return }
+            guard horizontal > verticalDistance else { return }
             settling?.cancel()
             dragOrigin = position ?? Double(index)
             feedback.prepare()
