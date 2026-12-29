@@ -183,6 +183,23 @@ final class CaptureTests: XCTestCase {
     }
 
     #if targetEnvironment(simulator)
+    #if targetEnvironment(simulator)
+    func testLensStopSelection() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-simulateLensStops"]
+        app.launch()
+        openCameraIfNeeded(app)
+        let wide = app.buttons["camera.zoom"]
+        for id in ["camera.zoom.0.5×", "camera.zoom.2.5×", "camera.zoom"] {
+            let stop = app.buttons[id]
+            XCTAssertTrue(stop.isEnabled)
+            stop.tap()
+            XCTAssertFalse(stop.isEnabled)
+        }
+        XCTAssertFalse(wide.isEnabled)
+    }
+    #endif
+
     func testPinchZoomClampsAndResets() {
         continueAfterFailure = false
         let app = XCUIApplication()
