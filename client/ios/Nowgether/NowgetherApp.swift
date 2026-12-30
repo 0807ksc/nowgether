@@ -1170,16 +1170,22 @@ struct CameraScreen: View {
                 case .failed: Button("카메라 다시 열기") { camera.resume() }
                 }
             }
-            if let limits = camera.exposureCapabilities {
-                ExposurePanel(limits: limits, settings: $exposure, selected: $selectedControl, reading: camera.meteredExposure)
-                    .disabled(camera.busy)
-            }
+            if !landscape { exposurePanel }
             if camera.state == .ready && (!landscape || camera.exposureNotice != nil) {
                 Text(camera.exposureNotice ?? instruction)
                     .onChange(of: exposure) { _ in camera.clearExposureNotice() }
                     .font(.caption).foregroundStyle(.secondary)
                     .lineLimit(1).minimumScaleFactor(0.75)
             }
+        }
+    }
+
+    @ViewBuilder private var exposurePanel: some View {
+        if let limits = camera.exposureCapabilities {
+            ExposurePanel(limits: limits, settings: $exposure, selected: $selectedControl,
+                          reading: camera.meteredExposure, vertical: landscape, shutterOnLeft: shutterOnLeft)
+                .frame(width: landscape ? 82 : nil)
+                .disabled(camera.busy)
         }
     }
 
@@ -1223,10 +1229,11 @@ struct CameraScreen: View {
     var body: some View {
         let layout = landscape ? AnyLayout(HStackLayout(spacing: 10)) : AnyLayout(VStackLayout(spacing: 8))
         layout {
-            if landscape && shutterOnLeft { captureBar }
+            if landscape && shutterOnLeft { captureBar; exposurePanel }
             if landscape && !shutterOnLeft { modes.frame(width: 74) }
             cameraPanel
             if landscape && shutterOnLeft { modes.frame(width: 74) }
+            if landscape && !shutterOnLeft { exposurePanel }
             if !landscape || !shutterOnLeft { captureBar }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIDevice.orientationDidChangeNotification)) { _ in
@@ -1469,12 +1476,18 @@ private struct ExposurePanel: View {
     @Binding var selected: ExposureControl?
     let reading: MeteredExposure
 
+    let vertical: Bool
+    let shutterOnLeft: Bool
+
     var body: some View {
-        HStack(spacing: 8) {
-            control(.aperture)
+        let layout = vertical ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+        // Keep the same physical order along the phone's bottom edge.
+        let reverse = vertical && !shutterOnLeft
+        layout {
+            control(reverse ? .shutter : .aperture)
             control(.iso)
-            control(.shutter)
-        }.padding(.horizontal, 14)
+            control(reverse ? .aperture : .shutter)
+        }.padding(vertical ? .vertical : .horizontal, 14)
     }
 
     private func control(_ item: ExposureControl) -> some View {
@@ -1487,7 +1500,8 @@ private struct ExposurePanel: View {
                 Text(settings[item] == nil && supported && item != .aperture ? item.label(reading.value(for: item)) : value).font(.headline.monospacedDigit())
                     .foregroundStyle(selected == item || settings[item] != nil ? accent : .white)
             }
-            .frame(maxWidth: .infinity, minHeight: 50)
+            .lineLimit(1).minimumScaleFactor(0.75)
+            .frame(maxWidth: .infinity, minHeight: 50, maxHeight: vertical ? .infinity : nil)
             .background(selected == item ? accent.opacity(0.18) : .white.opacity(0.055),
                         in: RoundedRectangle(cornerRadius: 16))
         }
