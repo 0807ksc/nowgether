@@ -39,3 +39,7 @@ App Store Connect의 베타 연락 이메일은 S6 배포 담당자가 비공개
 4. 영향 범위, 재현 절차와 조치 결과를 기록합니다. 수정 빌드는 같은 검수 조건을 다시 통과하고 첫 외부 베타 심사를 마친 뒤 재개합니다.
 
 TestFlight의 테스터 피드백과 빌드 만료 동작은 [Apple TestFlight 안내](https://developer.apple.com/help/app-store-connect/test-a-beta-version/testflight-overview/)와 [빌드 중단 절차](https://developer.apple.com/help/app-store-connect/test-a-beta-version/stop-testing-a-build/)를 따른다.
+
+## 가로 촬영
+
+양쪽 가로 방향에서 모드 선택, 다이얼 숫자 방향, 상단 코칭, 줌과 탭 초점, 촬영을 확인한다. 세로 복귀 후 조리개 설정이 유지되고 보관함의 사진 방향이 올바른지 확인한다.

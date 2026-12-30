@@ -229,6 +229,8 @@ final class CoachingMeter: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
 }
 
 struct CoachingOverlay: View {
+    @Environment(\.verticalSizeClass) private var heightClass
+    private var lowerGuide: Bool { heightClass != .compact && selected == .bias }
     @ObservedObject var camera: Camera
     let exposure: ExposureSettings
     @Binding var selected: ExposureControl?
@@ -361,7 +363,7 @@ struct CoachingOverlay: View {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(lesson.rawValue).font(.caption.bold()).foregroundStyle(.mint)
                             .accessibilityIdentifier("coach-stage")
-                        Text(instruction).font(.footnote.bold()).lineLimit(2).minimumScaleFactor(0.8)
+                        Text(instruction).shadow(color: .black, radius: 2).font(.footnote.bold()).lineLimit(2).minimumScaleFactor(0.8)
                             .accessibilityIdentifier(lesson == .frame && !hint.isEmpty ? "coach-hint" : "coach-instruction")
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -384,16 +386,17 @@ struct CoachingOverlay: View {
                 .accessibilityIdentifier("coach-toggle")
             }
             .foregroundStyle(.white)
-            .padding(6).background(.black.opacity(0.78), in: RoundedRectangle(cornerRadius: 16))
+            .padding(6).background(.black.opacity(0.46), in: RoundedRectangle(cornerRadius: 16))
             .padding(8)
-            .padding(.bottom, selected == .bias ? 56 : 0)
+            .padding(.bottom, lowerGuide ? 56 : 0)
             .frame(maxWidth: .infinity, maxHeight: .infinity,
-                   alignment: selected == .bias ? .bottomTrailing : .topTrailing)
+                   alignment: lowerGuide ? .bottomTrailing : .topTrailing)
             .onChange(of: selected) { control in if control != nil { page = .frame } }
             .onChange(of: camera.focusPoint) { point in
                 if let point { update(point: point, size: geometry.size) }
             }
             .onChange(of: enabled) { _ in update(point: camera.focusPoint, size: geometry.size) }
+            .onChange(of: camera.orientation) { _ in clear() }
             .onChange(of: camera.zoomFactor) { _ in clear() }
             .onChange(of: exposure) { _ in clear() }
             .onDisappear { clear() }

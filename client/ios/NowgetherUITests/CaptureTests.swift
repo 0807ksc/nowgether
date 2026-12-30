@@ -379,6 +379,63 @@ final class CaptureTests: XCTestCase {
 
 extension CaptureTests {
     #if targetEnvironment(simulator)
+    func testLandscapeBothDirectionsAndPortraitReturn() throws {
+        let device = XCUIDevice.shared
+        defer { device.orientation = .portrait }
+        let app = XCUIApplication()
+        app.launchArguments = ["-authorizedCameraLaunch", "-simulateLensStops"]
+        app.launch()
+        let shutter = app.buttons["촬영"]
+        let preview = app.otherElements["focus-preview"]
+        let album = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '보관함 '")).firstMatch
+        XCTAssertTrue(shutter.waitForExistence(timeout: 8))
+        let initial = try XCTUnwrap(Int(album.label.split(separator: " ").last.map(String.init) ?? ""))
+        for (i, direction) in [UIDeviceOrientation.landscapeLeft, .landscapeRight].enumerated() {
+            device.orientation = direction
+            let positioned = NSPredicate { _, _ in
+                let box = preview.frame
+                return box.width > box.height && (i == 0 ? shutter.frame.midX > box.maxX : shutter.frame.midX < box.minX)
+            }
+            XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: positioned, object: app)], timeout: 8), .completed)
+            XCTAssertTrue(shutter.isHittable)
+            let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            screenshot.name = "Landscape \(i)"
+            screenshot.lifetime = .keepAlways
+            add(screenshot)
+            for control in ["aperture", "iso", "shutter"] {
+                XCTAssertTrue(app.buttons["exposure-" + control].isHittable)
+            }
+            if i == 0 { app.staticTexts["mode-A"].tap() }
+            XCTAssertEqual(app.staticTexts["exposureMode"].label, "A")
+            app.buttons["exposure-aperture"].tap()
+            XCTAssertTrue(app.buttons["ƒ4.0"].isHittable)
+            XCTAssertFalse(app.buttons["camera.zoom"].exists)
+            let coaching = app.buttons["coach-toggle"]
+            XCTAssertLessThan(coaching.frame.midY, preview.frame.minY + 66)
+            XCTAssertLessThan(coaching.frame.maxY, app.buttons["ƒ4.0"].frame.minY)
+            let dial = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            dial.name = "Dial \(i)"
+            dial.lifetime = .keepAlways
+            add(dial)
+            app.buttons["ƒ4.0"].tap()
+            app.buttons["exposure-aperture"].tap()
+            app.buttons["camera.zoom.2.5×"].tap()
+            app.buttons["camera.zoom"].tap()
+            preview.coordinate(withNormalizedOffset: CGVector(dx: 0.38, dy: 0.52)).tap()
+            XCTAssertTrue(app.descendants(matching: .any)["focus-marker"].waitForExistence(timeout: 2))
+            shutter.tap()
+            XCTAssertTrue(app.buttons["보관함 \(initial + i + 1)"].waitForExistence(timeout: 10))
+        }
+        device.orientation = .portrait
+        let returned = NSPredicate { _, _ in
+            shutter.isHittable && shutter.frame.midY > preview.frame.maxY
+        }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: returned, object: app)], timeout: 5), .completed)
+        XCTAssertTrue(shutter.isHittable)
+        XCTAssertGreaterThan(shutter.frame.midY, preview.frame.maxY)
+        XCTAssertTrue(app.buttons["exposure-aperture"].label.contains("ƒ4.0"))
+    }
+
     func testAuthorizedLaunchOpensCamera() {
         let app = XCUIApplication()
         app.launchArguments = ["-authorizedCameraLaunch"]

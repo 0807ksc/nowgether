@@ -144,6 +144,25 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
     private var pinchStartZoom: CGFloat?
 
     @Published private(set) var sensorCenter = CGPoint(x: 0.5, y: 0.5)
+    @Published private(set) var orientation = AVCaptureVideoOrientation.portrait
+
+    func rotate(to direction: UIDeviceOrientation) {
+        let next: AVCaptureVideoOrientation
+        switch direction {
+        case .landscapeLeft: next = .landscapeRight
+        case .landscapeRight: next = .landscapeLeft
+        case .portrait: next = .portrait
+        default: return
+        }
+        guard next != orientation else { return }
+        clearFocus()
+        sensorCenter = CGPoint(x: 0.5, y: 0.5)
+        orientation = next
+        if let connection = previewLayer?.connection, connection.isVideoOrientationSupported {
+            connection.videoOrientation = next
+        }
+    }
+
     weak var previewLayer: AVCaptureVideoPreviewLayer?
     @Published private(set) var focusPoint: CGPoint?
     @Published private(set) var focusUnavailable = false
@@ -154,7 +173,7 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
     func focus(at point: CGPoint, in size: CGSize) {
         guard state == .ready, !busy, size.width > 0, size.height > 0 else { return }
         #if targetEnvironment(simulator)
-        let image = Self.sample.size
+        let image = Self.sample(for: orientation).size
         let scale = max(size.width / image.width, size.height / image.height) * zoomFactor
         let sensor = CGPoint(x: 0.5 + (point.x - size.width / 2) / (image.width * scale),
                              y: 0.5 + (point.y - size.height / 2) / (image.height * scale))
@@ -554,11 +573,12 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
         #endif
         busy = true
         exposureNotice = nil
+        let captureOrientation = orientation
         let date = Date()
         let effects = CaptureEffects(aperture: exposure.virtualAperture, ev: exposure.digitalEV, center: sensorCenter)
         #if targetEnvironment(simulator)
         queue.async { [self] in
-            let sample = Self.sample.jpegData(compressionQuality: 0.9)
+            let sample = Self.sample(for: captureOrientation).jpegData(compressionQuality: 0.9)
             var capture = PendingCapture(id: 0, date: date, zoom: Double(appliedZoom), effects: effects, data: sample)
             #if DEBUG
             if failNextSave {
@@ -571,6 +591,9 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
         #else
         queue.async { [self] in
             guard session.isRunning, !session.isInterrupted, prepareInput(for: exposure) else { return finish(nil) }
+            if let connection = output.connection(with: .video), connection.isVideoOrientationSupported {
+                connection.videoOrientation = captureOrientation
+            }
             let settings = AVCapturePhotoSettings(format: [AVVideoCodecKey: AVVideoCodecType.jpeg])
             guard let lens = (session.inputs.first as? AVCaptureDeviceInput)?.device else { return finish(nil) }
             let limits = ExposureCapabilities(device: lens, output: output)
@@ -672,6 +695,18 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
     }
 
     #if targetEnvironment(simulator)
+    private static let landscapeSample: UIImage = {
+        guard let image = sample.cgImage else { return sample }
+        let height = image.width * 3 / 4
+        let rect = CGRect(x: 0, y: (image.height - height) / 2, width: image.width, height: height)
+        guard let crop = image.cropping(to: rect) else { return sample }
+        return UIImage(cgImage: crop)
+    }()
+
+    static func sample(for orientation: AVCaptureVideoOrientation) -> UIImage {
+        orientation == .portrait ? sample : landscapeSample
+    }
+
     static let sample = UIImage(contentsOfFile: Bundle.main.bundleURL.appendingPathComponent("cafe.png").path)
         ?? UIImage(systemName: "photo")!
     #endif
@@ -704,6 +739,9 @@ struct Preview: UIViewRepresentable {
         let view = Surface()
         let layer = view.layer as! AVCaptureVideoPreviewLayer
         layer.session = camera.session
+        if let connection = layer.connection, connection.isVideoOrientationSupported {
+            connection.videoOrientation = camera.orientation
+        }
         camera.previewLayer = layer
         layer.videoGravity = .resizeAspectFill
         return view
@@ -773,6 +811,7 @@ private struct FilteredPreview: View {
     let meter: CoachingMeter
     let effects: CaptureEffects
     let zoom: CGFloat
+    let orientation: AVCaptureVideoOrientation
     @State private var frame: UIImage?
     @State private var generation = UUID()
 
@@ -790,6 +829,7 @@ private struct FilteredPreview: View {
         .accessibilityHidden(true)
         .onAppear { update(effects) }
         .onChange(of: effects) { update($0) }
+        .onChange(of: orientation) { _ in frame = nil; update(effects) }
         .onDisappear { update(nil) }
     }
 
@@ -812,11 +852,11 @@ private struct FilteredPreview: View {
         }
         #if targetEnvironment(simulator)
         DispatchQueue.global(qos: .userInitiated).async {
-            if let raw = CIImage(image: Camera.sample) { render(raw, orientation: .up) }
+            if let raw = CIImage(image: Camera.sample(for: orientation)) { render(raw, orientation: .up) }
         }
         #else
         meter.setPreview { pixels in
-            render(CIImage(cvPixelBuffer: pixels), orientation: .right)
+            render(CIImage(cvPixelBuffer: pixels), orientation: orientation == .landscapeRight ? .up : (orientation == .landscapeLeft ? .down : .right))
         }
         #endif
     }
@@ -826,6 +866,7 @@ struct FocusPreview: View {
     @ObservedObject var camera: Camera
     @Binding var exposure: ExposureSettings
     let coachingBrightness: Bool
+    let dialOpen: Bool
     @State private var sunPoint: CGPoint?
     @GestureState private var pinchScale: CGFloat?
 
@@ -842,7 +883,7 @@ struct FocusPreview: View {
         GeometryReader { geometry in
             ZStack {
                 #if targetEnvironment(simulator)
-                Image(uiImage: Camera.sample)
+                Image(uiImage: Camera.sample(for: camera.orientation))
                     .resizable()
                     .scaledToFill()
                     .frame(width: geometry.size.width, height: geometry.size.height)
@@ -854,9 +895,10 @@ struct FocusPreview: View {
                 FilteredPreview(meter: camera.coaching,
                                 effects: CaptureEffects(aperture: exposure.virtualAperture,
                                                         ev: exposure.digitalEV, center: camera.sensorCenter),
-                                zoom: previewScale)
+                                zoom: previewScale, orientation: camera.orientation)
                 #if targetEnvironment(simulator)
                 Text("시뮬레이터 · 샘플 촬영")
+                    .opacity(dialOpen ? 0 : 1)
                     .font(.caption2.weight(.medium))
                     .padding(7).background(.black.opacity(0.56), in: Capsule())
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
@@ -905,29 +947,32 @@ struct FocusPreview: View {
             .simultaneousGesture(
                 MagnificationGesture().updating($pinchScale) { scale, value, _ in value = scale }
             )
+            .onChange(of: camera.orientation) { _ in sunPoint = nil }
             .onChange(of: pinchScale) { camera.updatePinch($0) }
             .overlay(alignment: .bottom) {
-                HStack(spacing: 5) {
-                    ForEach(camera.lensStops, id: \.self) { stop in
-                        let title = Double(stop).formatted(.number.precision(.fractionLength(0...1))) + "×"
-                        Button { camera.selectZoom(stop) } label: {
-                            Text(stop == 1 && camera.lensStops.count == 1 ? zoomLabel : title)
-                                .font(.subheadline.monospacedDigit())
-                                .foregroundStyle(abs(camera.zoomFactor - stop) < 0.01 ? Color.mint : .white)
-                                .frame(minWidth: 44, minHeight: 44)
-                                .background(.ultraThinMaterial, in: Capsule())
+                if !dialOpen {
+                    HStack(spacing: 5) {
+                        ForEach(camera.lensStops, id: \.self) { stop in
+                            let title = Double(stop).formatted(.number.precision(.fractionLength(0...1))) + "×"
+                            Button { camera.selectZoom(stop) } label: {
+                                Text(stop == 1 && camera.lensStops.count == 1 ? zoomLabel : title)
+                                    .font(.subheadline.monospacedDigit())
+                                    .foregroundStyle(abs(camera.zoomFactor - stop) < 0.01 ? Color.mint : .white)
+                                    .frame(minWidth: 44, minHeight: 44)
+                                    .background(.ultraThinMaterial, in: Capsule())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(stop == 1 ? "줌 초기화" : title)
+                            .accessibilityValue(zoomLabel)
+                            .accessibilityIdentifier(stop == 1 ? "camera.zoom" : "camera.zoom." + title)
+                            .disabled(camera.zoomFactor == stop || camera.busy)
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(stop == 1 ? "줌 초기화" : title)
-                        .accessibilityValue(zoomLabel)
-                        .accessibilityIdentifier(stop == 1 ? "camera.zoom" : "camera.zoom." + title)
-                        .disabled(camera.zoomFactor == stop || camera.busy)
+                        if camera.lensStops.count > 1 && !camera.lensStops.contains(camera.zoomFactor) {
+                            Text(zoomLabel).font(.caption.monospacedDigit()).foregroundStyle(.mint)
+                        }
                     }
-                    if camera.lensStops.count > 1 && !camera.lensStops.contains(camera.zoomFactor) {
-                        Text(zoomLabel).font(.caption.monospacedDigit()).foregroundStyle(.mint)
-                    }
+                    .padding(.bottom, 12)
                 }
-                .padding(.bottom, 12)
             }
         }
     }
@@ -1035,15 +1080,23 @@ struct CameraScreen: View {
         }
     }
 
-    var body: some View {
-        VStack(spacing: 8) {
-            if let limits = camera.exposureCapabilities {
-                ModeSelector(limits: limits, reading: camera.meteredExposure, settings: $exposure, selected: $selectedControl)
-                    .disabled(camera.busy)
-                    .task(id: exposure) { await camera.meter(exposure, limits: limits) }
-            } else {
-                Text("nowgether").font(.title.bold())
-            }
+    @Environment(\.verticalSizeClass) private var heightClass
+    private var landscape: Bool { heightClass == .compact }
+    private var shutterOnLeft: Bool { camera.orientation == .landscapeLeft }
+
+    @ViewBuilder private var modes: some View {
+        if let limits = camera.exposureCapabilities {
+            ModeSelector(limits: limits, reading: camera.meteredExposure, settings: $exposure, selected: $selectedControl)
+                .disabled(camera.busy)
+                .task(id: exposure) { await camera.meter(exposure, limits: limits) }
+        } else {
+            Text("nowgether").font(.title.bold())
+        }
+    }
+
+    private var cameraPanel: some View {
+        VStack(spacing: landscape ? 3 : 8) {
+            if !landscape { modes }
             #if DEBUG && targetEnvironment(simulator)
             if ProcessInfo.processInfo.arguments.contains("-simulateCaptureEvents") {
                 HStack {
@@ -1069,14 +1122,16 @@ struct CameraScreen: View {
                 case .starting: Color.black
                 case .interrupted: Text("카메라 사용이 잠시 중단됐어요.")
                 case .ready:
-                    FocusPreview(camera: camera, exposure: $exposure, coachingBrightness: selectedControl == .bias)
+                    FocusPreview(camera: camera, exposure: $exposure, coachingBrightness: selectedControl == .bias,
+                                 dialOpen: selectedControl != nil && selectedControl != .bias)
                         .overlay(alignment: .top) { CoachingOverlay(camera: camera, exposure: exposure, selected: $selectedControl) }
                         .clipShape(RoundedRectangle(cornerRadius: 18))
                         .overlay(alignment: .bottom) {
                             if let limits = camera.exposureCapabilities, let control = selectedControl, control != .bias {
                                 let values = control.values(in: limits)
                                 if !values.isEmpty {
-                                    VStack(spacing: 4) {
+                                    let controls = landscape ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 4))
+                                    controls {
                                         ExposureScale(control: control, values: values,
                                                       automaticValue: camera.meteredExposure.value(for: control),
                                                       settings: $exposure)
@@ -1119,46 +1174,67 @@ struct CameraScreen: View {
                 ExposurePanel(limits: limits, settings: $exposure, selected: $selectedControl, reading: camera.meteredExposure)
                     .disabled(camera.busy)
             }
-            if camera.state == .ready {
+            if camera.state == .ready && (!landscape || camera.exposureNotice != nil) {
                 Text(camera.exposureNotice ?? instruction)
                     .onChange(of: exposure) { _ in camera.clearExposureNotice() }
                     .font(.caption).foregroundStyle(.secondary)
                     .lineLimit(1).minimumScaleFactor(0.75)
             }
-            HStack {
-                Button { album = true } label: {
-                    Group {
-                        if let shot = camera.shots.first {
-                            ComparisonImage(shot: shot, compact: true).accessibilityHidden(true)
-                        } else {
-                            Image(systemName: "photo.on.rectangle").font(.title2)
-                        }
-                    }
-                    .frame(width: 48, height: 48).background(.white.opacity(0.1))
-                    .clipShape(RoundedRectangle(cornerRadius: 13))
-                    .overlay(RoundedRectangle(cornerRadius: 13).stroke(.white.opacity(0.5)))
-                }.foregroundStyle(.white).accessibilityLabel("보관함 \(camera.shots.count)")
-                Spacer()
-                Button { camera.shoot(exposure: exposure) } label: {
-                    Circle().fill(.white).frame(width: 64, height: 64).padding(5).overlay(Circle().stroke(.white, lineWidth: 2))
-                }.accessibilityLabel("촬영").disabled(camera.state != .ready || camera.busy)
-                    .opacity(camera.state == .ready && !camera.busy ? 1 : 0.35)
-                Spacer()
+        }
+    }
+
+    private var captureBar: some View {
+        let layout = landscape ? AnyLayout(VStackLayout(spacing: 6)) : AnyLayout(HStackLayout())
+        return layout {
+            Button { album = true } label: {
                 Group {
-                    if camera.busy { ProgressView().accessibilityLabel("저장 중") }
-                    else {
-                        Button { exposure = ExposureSettings(); selectedControl = nil } label: {
-                            Image(systemName: "arrow.counterclockwise")
-                                .font(.title3).frame(width: 48, height: 48)
-                                .background(.white.opacity(0.12), in: Circle())
-                        }.foregroundStyle(.mint).accessibilityLabel("전체 자동")
-                            .disabled(camera.state != .ready)
+                    if let shot = camera.shots.first {
+                        ComparisonImage(shot: shot, compact: true).accessibilityHidden(true)
+                    } else {
+                        Image(systemName: "photo.on.rectangle").font(.title2)
                     }
-                }.frame(width: 48)
-            }.padding(.horizontal, 26).padding(.bottom, 6)
+                }
+                .frame(width: 48, height: 48).background(.white.opacity(0.1))
+                .clipShape(RoundedRectangle(cornerRadius: 13))
+                .overlay(RoundedRectangle(cornerRadius: 13).stroke(.white.opacity(0.5)))
+            }.foregroundStyle(.white).accessibilityLabel("보관함 \(camera.shots.count)")
+            Spacer()
+            Button { camera.shoot(exposure: exposure) } label: {
+                Circle().fill(.white).frame(width: 64, height: 64).padding(5).overlay(Circle().stroke(.white, lineWidth: 2))
+            }.accessibilityLabel("촬영").disabled(camera.state != .ready || camera.busy)
+                .opacity(camera.state == .ready && !camera.busy ? 1 : 0.35)
+            Spacer()
+            Group {
+                if camera.busy { ProgressView().accessibilityLabel("저장 중") }
+                else {
+                    Button { exposure = ExposureSettings(); selectedControl = nil } label: {
+                        Image(systemName: "arrow.counterclockwise")
+                            .font(.title3).frame(width: 48, height: 48)
+                            .background(.white.opacity(0.12), in: Circle())
+                    }.foregroundStyle(.mint).accessibilityLabel("전체 자동")
+                        .disabled(camera.state != .ready)
+                }
+            }.frame(width: 48)
+        }
+        .padding(landscape ? .vertical : .horizontal, landscape ? 12 : 26)
+        .padding(.bottom, landscape ? 0 : 6)
+    }
+
+    var body: some View {
+        let layout = landscape ? AnyLayout(HStackLayout(spacing: 10)) : AnyLayout(VStackLayout(spacing: 8))
+        layout {
+            if landscape && shutterOnLeft { captureBar }
+            if landscape && !shutterOnLeft { modes.frame(width: 74) }
+            cameraPanel
+            if landscape && shutterOnLeft { modes.frame(width: 74) }
+            if !landscape || !shutterOnLeft { captureBar }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIDevice.orientationDidChangeNotification)) { _ in
+            camera.rotate(to: UIDevice.current.orientation)
         }
         .background(Color.black.ignoresSafeArea()).preferredColorScheme(.dark)
         .onAppear {
+            camera.rotate(to: UIDevice.current.orientation)
             #if !targetEnvironment(simulator)
             if AVCaptureDevice.authorizationStatus(for: .video) == .authorized && !entered {
                 entered = true
@@ -1303,6 +1379,7 @@ private struct ModeSelector: View {
     @Binding var selected: ExposureControl?
     @Namespace private var focus
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.verticalSizeClass) private var heightClass
     private let modes = ["M", "AUTO", "S", "A"]
     private var current: Int { modes.firstIndex(of: settings.mode) ?? 0 }
 
@@ -1324,7 +1401,8 @@ private struct ModeSelector: View {
     }
 
     var body: some View {
-        HStack(spacing: 0) {
+        let layout = heightClass == .compact ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 0))
+        layout {
             ForEach(modes.indices, id: \.self) { index in
                 let active = index == current
                 Text(modes[index])
@@ -1347,8 +1425,9 @@ private struct ModeSelector: View {
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: current)
         .contentShape(Rectangle())
         .simultaneousGesture(DragGesture(minimumDistance: 12).onEnded { drag in
-            let dx = drag.translation.width
-            if abs(dx) > max(30, abs(drag.translation.height)) { move(dx < 0 ? 1 : -1) }
+            let delta = heightClass == .compact ? drag.translation.height : drag.translation.width
+            let cross = heightClass == .compact ? drag.translation.width : drag.translation.height
+            if abs(delta) > max(30, abs(cross)) { move(delta < 0 ? 1 : -1) }
         })
 
     }
@@ -1420,6 +1499,7 @@ private struct ExposurePanel: View {
 }
 
 private struct ExposureScale: View {
+    @Environment(\.verticalSizeClass) private var heightClass
     let control: ExposureControl
     let values: [Double]
     let automaticValue: Double
@@ -1482,7 +1562,7 @@ private struct ExposureScale: View {
 
     private func arcMark(_ i: Int, relative: Double, baseline: Int, size: CGSize) -> some View {
         let angle = relative * arcStep
-        let radius = size.width * 486 / 390
+        let radius = min(size.width, 420) * 486 / 390
         let pivotY = 15 + radius
         let major: Bool
         if control == .aperture {
@@ -1500,6 +1580,7 @@ private struct ExposureScale: View {
             if major {
                 Button { choose(i) } label: {
                     Text(control.label(values[i]))
+                        .rotationEffect(.radians(heightClass == .compact ? -angle : 0))
                         .font(.caption.monospacedDigit().weight(i == index ? .bold : .medium))
                         .frame(width: 52, height: 44)
                         .contentShape(Rectangle())
@@ -1531,7 +1612,7 @@ private struct ExposureScale: View {
     }
 
     private func travel(_ translation: CGSize, width: CGFloat) -> Double {
-        -translation.width / max(1, width * 24 / 390)
+        -translation.width / max(1, min(width, 420) * 24 / 390)
     }
 
     private func dragChanged(_ drag: DragGesture.Value, width: CGFloat) {
