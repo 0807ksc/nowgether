@@ -389,10 +389,10 @@ struct CoachingOverlay: View {
             .padding(6).background(.black.opacity(0.46), in: RoundedRectangle(cornerRadius: 16))
             .padding(8)
             .padding(.bottom, lowerGuide ? 56 : 0)
-            .frame(width: rotation == .zero ? nil : max(0, geometry.size.height - (selected != nil && selected != .bias ? 180 : 0)))
+            .frame(width: rotation == .zero ? nil : geometry.size.height)
             .rotationEffect(rotation)
             .frame(width: rotation == .zero ? geometry.size.width : 76,
-                   height: rotation == .zero ? geometry.size.height : max(0, geometry.size.height - (selected != nil && selected != .bias ? 180 : 0)),
+                   height: geometry.size.height,
                    alignment: rotation != .zero ? .center : (lowerGuide ? .bottomTrailing : .topTrailing))
             .frame(maxWidth: .infinity, maxHeight: .infinity,
                    alignment: rotation.degrees < 0 ? .topLeading : .topTrailing)
