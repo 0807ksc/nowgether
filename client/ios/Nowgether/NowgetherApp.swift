@@ -253,7 +253,7 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
         active = true
         attempt += 1
         #if targetEnvironment(simulator)
-        activeExposure = ExposureCapabilities(customExposure: true, minISO: 25, maxISO: 1600,
+        activeExposure = ExposureCapabilities(customExposure: true, minISO: 25, maxISO: ProcessInfo.processInfo.arguments.contains("-wideISO") ? 25600 : 1600,
             minSeconds: 0.000125, maxSeconds: 0.25, minBias: -3, maxBias: 3, depthDelivery: false)
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-simulateLensStops") { lensStops = [0.5, 1, 2.5] }
@@ -1079,16 +1079,6 @@ struct CameraScreen: View {
     }
     #endif
 
-    private var instruction: String {
-        switch selectedControl {
-        case .iso: return "눈금을 좌우로 밀거나 감도를 누르세요"
-        case .bias: return exposure.mode == "M" ? "ISO·셔터 유지 · 사진 밝기 보정" : "위아래로 밀어 밝기를 조절하세요"
-        case .aperture: return "ƒ값이 작을수록 밝아지고 배경이 흐려져요"
-        case .shutter: return "눈금을 좌우로 밀거나 셔터 속도를 누르세요"
-        case nil: return "피사체를 탭해 초점 잡기  ·  두 손가락으로 확대"
-        }
-    }
-
     private var rotation: Angle {
         switch camera.orientation {
         case .landscapeRight: return .degrees(90)
@@ -1139,7 +1129,7 @@ struct CameraScreen: View {
                                  dialOpen: selectedControl != nil && selectedControl != .bias)
                         .overlay(alignment: .top) { CoachingOverlay(camera: camera, exposure: exposure, selected: $selectedControl) }
                         .overlay {
-                            if rotation != .zero, let notice = camera.exposureNotice {
+                            if let notice = camera.exposureNotice {
                                 Text(notice).font(.caption.bold()).padding(6)
                                     .background(.black.opacity(0.55), in: Capsule())
                                     .rotationEffect(rotation).allowsHitTesting(false)
@@ -1163,6 +1153,7 @@ struct CameraScreen: View {
                                     .background(.black.opacity(0.76), in: RoundedRectangle(cornerRadius: 18))
                                     .frame(maxWidth: .infinity, alignment: .center)
                                     .padding(8)
+                                    .padding(rotation.degrees < 0 ? .leading : .trailing, rotation == .zero ? 0 : 76)
                                     .disabled(camera.busy)
                                 }
                             }
@@ -1190,13 +1181,7 @@ struct CameraScreen: View {
                 }
             }
             exposurePanel
-            if camera.state == .ready {
-                Text(camera.exposureNotice ?? instruction)
-                    .onChange(of: exposure) { _ in camera.clearExposureNotice() }
-                    .font(.caption).foregroundStyle(.secondary)
-                    .lineLimit(1).minimumScaleFactor(0.75)
-                    .opacity(rotation == .zero ? 1 : 0)
-            }
+                .onChange(of: exposure) { _ in camera.clearExposureNotice() }
         }
     }
 
@@ -1429,6 +1414,8 @@ private struct ModeSelector: View {
                 let active = index == current
                 Text(modes[index])
                     .font(.headline.bold())
+                    .lineLimit(1).minimumScaleFactor(0.55)
+                    .frame(width: controlAngle == .zero ? 68 : 36)
                     .rotationEffect(controlAngle)
                     .foregroundStyle(active ? Color.mint : .white.opacity(0.68))
                     .frame(maxWidth: 76, minHeight: 44)
@@ -1508,12 +1495,12 @@ private struct ExposurePanel: View {
         let accent: Color = .mint
         return Button { selected = selected == item ? nil : item } label: {
             VStack(spacing: 2) {
-                Text(item.title).font(.caption).foregroundStyle(.secondary)
+                Text(item == .aperture ? "조리개" : item.title).font(.caption).foregroundStyle(.secondary)
                 Text(settings[item] == nil && supported && item != .aperture ? item.label(reading.value(for: item)) : value).font(.headline.monospacedDigit())
                     .foregroundStyle(selected == item || settings[item] != nil ? accent : .white)
             }
-            .lineLimit(1).minimumScaleFactor(0.75)
-            .frame(width: controlAngle == .zero ? nil : 48)
+            .lineLimit(1).minimumScaleFactor(0.52).allowsTightening(true)
+            .frame(width: controlAngle == .zero ? nil : 44)
             .rotationEffect(controlAngle)
             .frame(maxWidth: .infinity, minHeight: 50)
             .background(selected == item ? accent.opacity(0.18) : .white.opacity(0.055),
@@ -1608,6 +1595,8 @@ private struct ExposureScale: View {
             if major {
                 Button { choose(i) } label: {
                     Text(control.label(values[i]))
+                        .lineLimit(1).minimumScaleFactor(0.6)
+                        .frame(width: controlAngle == .zero ? 50 : 40)
                         .rotationEffect(.radians(controlAngle == .zero ? 0 : controlAngle.radians - angle))
                         .font(.caption.monospacedDigit().weight(i == index ? .bold : .medium))
                         .frame(width: 52, height: 44)

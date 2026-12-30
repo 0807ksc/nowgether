@@ -383,7 +383,8 @@ extension CaptureTests {
         let device = XCUIDevice.shared
         defer { device.orientation = .portrait }
         let app = XCUIApplication()
-        app.launchArguments = ["-authorizedCameraLaunch", "-simulateLensStops"]
+        app.launchArguments = ["-authorizedCameraLaunch", "-simulateLensStops", "-wideISO"]
+        app.launchEnvironment["NOW_AUTO_ISO"] = "12800"
         app.launch()
         let shutter = app.buttons["촬영"]
         let preview = app.otherElements["focus-preview"]
@@ -394,7 +395,7 @@ extension CaptureTests {
                      app.buttons["exposure-iso"], app.buttons["exposure-shutter"], app.buttons["camera.zoom"]]
         app.staticTexts["mode-A"].tap()
         app.buttons["exposure-aperture"].tap()
-        let dialCenter = app.buttons["ƒ5.6"].frame
+        XCTAssertFalse(app.staticTexts["피사체를 탭해 초점 잡기  ·  두 손가락으로 확대"].exists)
         app.buttons["exposure-aperture"].tap()
         let original = fixed.map { $0.frame }
         let coaching = app.buttons["coach-toggle"]
@@ -423,12 +424,10 @@ extension CaptureTests {
             XCTAssertEqual(app.staticTexts["exposureMode"].label, "A")
             app.buttons["exposure-aperture"].tap()
             XCTAssertTrue(app.buttons["ƒ4.0"].isHittable)
-            if i == 0 {
-                XCTAssertEqual(app.buttons["ƒ5.6"].frame.midX, dialCenter.midX, accuracy: 1)
-                XCTAssertEqual(app.buttons["ƒ5.6"].frame.midY, dialCenter.midY, accuracy: 1)
-            }
             XCTAssertFalse(app.buttons["camera.zoom"].exists)
-            XCTAssertLessThan(coaching.frame.maxY, app.buttons["ƒ4.0"].frame.minY)
+            let scale = app.descendants(matching: .any)["exposure-scale-aperture"].frame
+            XCTAssertTrue(i == 0 ? scale.maxX < coaching.frame.minX : scale.minX > coaching.frame.maxX)
+            XCTAssertEqual(app.buttons[i == 0 ? "ƒ5.6" : "ƒ4.0"].frame.midX, scale.midX, accuracy: 2)
             XCTAssertEqual(app.buttons["exposure-iso"].frame.midX, iso.midX, accuracy: 1)
             let dial = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
             dial.name = "Dial \(i)"
@@ -436,6 +435,16 @@ extension CaptureTests {
             add(dial)
             app.buttons["ƒ4.0"].tap()
             app.buttons["exposure-aperture"].tap()
+            app.buttons["exposure-iso"].tap()
+            XCTAssertTrue(app.buttons["12800"].waitForExistence(timeout: 4))
+            app.buttons["12800"].tap()
+            XCTAssertTrue(app.buttons["exposure-iso"].label.contains("12800"))
+            let isoShot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            isoShot.name = "LongISO \(i)"
+            isoShot.lifetime = .keepAlways
+            add(isoShot)
+            app.buttons["자동"].tap()
+            app.buttons["exposure-iso"].tap()
             app.buttons["camera.zoom.2.5×"].tap()
             app.buttons["camera.zoom"].tap()
             preview.coordinate(withNormalizedOffset: CGVector(dx: 0.38, dy: 0.52)).tap()
