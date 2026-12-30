@@ -405,6 +405,16 @@ extension CaptureTests {
             for control in ["aperture", "iso", "shutter"] {
                 XCTAssertTrue(app.buttons["exposure-" + control].isHittable)
             }
+            let aperture = app.buttons["exposure-aperture"].frame
+            let iso = app.buttons["exposure-iso"].frame
+            let speed = app.buttons["exposure-shutter"].frame
+            XCTAssertEqual(iso.midY, shutter.frame.midY, accuracy: 5)
+            XCTAssertEqual(aperture.midX, iso.midX, accuracy: 1)
+            XCTAssertEqual(speed.midX, iso.midX, accuracy: 1)
+            XCTAssertTrue(i == 0 ? aperture.midY > iso.midY && iso.midY > speed.midY
+                                 : aperture.midY < iso.midY && iso.midY < speed.midY)
+            XCTAssertTrue(i == 0 ? iso.minX >= preview.frame.maxX && iso.maxX <= shutter.frame.minX
+                                 : iso.maxX <= preview.frame.minX && iso.minX >= shutter.frame.maxX)
             if i == 0 { app.staticTexts["mode-A"].tap() }
             XCTAssertEqual(app.staticTexts["exposureMode"].label, "A")
             app.buttons["exposure-aperture"].tap()
@@ -413,6 +423,7 @@ extension CaptureTests {
             let coaching = app.buttons["coach-toggle"]
             XCTAssertLessThan(coaching.frame.midY, preview.frame.minY + 66)
             XCTAssertLessThan(coaching.frame.maxY, app.buttons["ƒ4.0"].frame.minY)
+            XCTAssertEqual(app.buttons["exposure-iso"].frame.midX, iso.midX, accuracy: 1)
             let dial = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
             dial.name = "Dial \(i)"
             dial.lifetime = .keepAlways
