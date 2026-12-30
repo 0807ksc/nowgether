@@ -229,8 +229,8 @@ final class CoachingMeter: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
 }
 
 struct CoachingOverlay: View {
-    @Environment(\.verticalSizeClass) private var heightClass
-    private var lowerGuide: Bool { heightClass != .compact && selected == .bias }
+    @Environment(\.controlAngle) private var rotation
+    private var lowerGuide: Bool { rotation == .zero && selected == .bias }
     @ObservedObject var camera: Camera
     let exposure: ExposureSettings
     @Binding var selected: ExposureControl?
@@ -389,14 +389,18 @@ struct CoachingOverlay: View {
             .padding(6).background(.black.opacity(0.46), in: RoundedRectangle(cornerRadius: 16))
             .padding(8)
             .padding(.bottom, lowerGuide ? 56 : 0)
+            .frame(width: rotation == .zero ? nil : max(0, geometry.size.height - (selected != nil && selected != .bias ? 180 : 0)))
+            .rotationEffect(rotation)
+            .frame(width: rotation == .zero ? geometry.size.width : 76,
+                   height: rotation == .zero ? geometry.size.height : max(0, geometry.size.height - (selected != nil && selected != .bias ? 180 : 0)),
+                   alignment: rotation != .zero ? .center : (lowerGuide ? .bottomTrailing : .topTrailing))
             .frame(maxWidth: .infinity, maxHeight: .infinity,
-                   alignment: lowerGuide ? .bottomTrailing : .topTrailing)
+                   alignment: rotation.degrees < 0 ? .topLeading : .topTrailing)
             .onChange(of: selected) { control in if control != nil { page = .frame } }
             .onChange(of: camera.focusPoint) { point in
                 if let point { update(point: point, size: geometry.size) }
             }
             .onChange(of: enabled) { _ in update(point: camera.focusPoint, size: geometry.size) }
-            .onChange(of: camera.orientation) { _ in clear() }
             .onChange(of: camera.zoomFactor) { _ in clear() }
             .onChange(of: exposure) { _ in clear() }
             .onDisappear { clear() }

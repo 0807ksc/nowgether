@@ -390,13 +390,26 @@ extension CaptureTests {
         let album = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '보관함 '")).firstMatch
         XCTAssertTrue(shutter.waitForExistence(timeout: 8))
         let initial = try XCTUnwrap(Int(album.label.split(separator: " ").last.map(String.init) ?? ""))
+        let fixed = [shutter, album, app.buttons["전체 자동"], app.buttons["exposure-aperture"],
+                     app.buttons["exposure-iso"], app.buttons["exposure-shutter"], app.buttons["camera.zoom"]]
+        app.staticTexts["mode-A"].tap()
+        app.buttons["exposure-aperture"].tap()
+        let dialCenter = app.buttons["ƒ5.6"].frame
+        app.buttons["exposure-aperture"].tap()
+        let original = fixed.map { $0.frame }
+        let coaching = app.buttons["coach-toggle"]
         for (i, direction) in [UIDeviceOrientation.landscapeLeft, .landscapeRight].enumerated() {
             device.orientation = direction
             let positioned = NSPredicate { _, _ in
                 let box = preview.frame
-                return box.width > box.height && (i == 0 ? shutter.frame.midX > box.maxX : shutter.frame.midX < box.minX)
+                return i == 0 ? coaching.frame.midX > box.maxX - 72 && coaching.frame.midY > box.midY
+                              : coaching.frame.midX < box.minX + 72 && coaching.frame.midY < box.midY
             }
             XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: positioned, object: app)], timeout: 8), .completed)
+            for (button, frame) in zip(fixed, original) {
+                XCTAssertEqual(button.frame.midX, frame.midX, accuracy: 1)
+                XCTAssertEqual(button.frame.midY, frame.midY, accuracy: 1)
+            }
             XCTAssertTrue(shutter.isHittable)
             let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
             screenshot.name = "Landscape \(i)"
@@ -405,23 +418,16 @@ extension CaptureTests {
             for control in ["aperture", "iso", "shutter"] {
                 XCTAssertTrue(app.buttons["exposure-" + control].isHittable)
             }
-            let aperture = app.buttons["exposure-aperture"].frame
             let iso = app.buttons["exposure-iso"].frame
-            let speed = app.buttons["exposure-shutter"].frame
-            XCTAssertEqual(iso.midY, shutter.frame.midY, accuracy: 5)
-            XCTAssertEqual(aperture.midX, iso.midX, accuracy: 1)
-            XCTAssertEqual(speed.midX, iso.midX, accuracy: 1)
-            XCTAssertTrue(i == 0 ? aperture.midY > iso.midY && iso.midY > speed.midY
-                                 : aperture.midY < iso.midY && iso.midY < speed.midY)
-            XCTAssertTrue(i == 0 ? iso.minX >= preview.frame.maxX && iso.maxX <= shutter.frame.minX
-                                 : iso.maxX <= preview.frame.minX && iso.minX >= shutter.frame.maxX)
-            if i == 0 { app.staticTexts["mode-A"].tap() }
+
             XCTAssertEqual(app.staticTexts["exposureMode"].label, "A")
             app.buttons["exposure-aperture"].tap()
             XCTAssertTrue(app.buttons["ƒ4.0"].isHittable)
+            if i == 0 {
+                XCTAssertEqual(app.buttons["ƒ5.6"].frame.midX, dialCenter.midX, accuracy: 1)
+                XCTAssertEqual(app.buttons["ƒ5.6"].frame.midY, dialCenter.midY, accuracy: 1)
+            }
             XCTAssertFalse(app.buttons["camera.zoom"].exists)
-            let coaching = app.buttons["coach-toggle"]
-            XCTAssertLessThan(coaching.frame.midY, preview.frame.minY + 66)
             XCTAssertLessThan(coaching.frame.maxY, app.buttons["ƒ4.0"].frame.minY)
             XCTAssertEqual(app.buttons["exposure-iso"].frame.midX, iso.midX, accuracy: 1)
             let dial = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
