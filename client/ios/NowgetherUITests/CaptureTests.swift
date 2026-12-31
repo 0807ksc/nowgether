@@ -20,6 +20,40 @@ final class CaptureTests: XCTestCase {
     }
 
     #if targetEnvironment(simulator)
+    func testAutomaticComposition() throws {
+        let app = XCUIApplication()
+        app.launch()
+        openCameraIfNeeded(app)
+        let toggle = app.buttons["coach-toggle"]
+        if toggle.value as? String == "꺼짐" { toggle.tap() }
+        let anchor = app.descendants(matching: .any)["coach-subject-anchor"]
+        XCTAssertTrue(anchor.waitForExistence(timeout: 6))
+        let stage = app.staticTexts["coach-stage"]
+        let original = stage.label
+        print("AUTOFRAMING", original)
+        let frame = app.otherElements["focus-preview"].frame
+        // The café fixture contains a cake on the left, not the long dark window rail.
+        XCTAssertEqual((anchor.frame.midX - frame.minX) / frame.width, 0.31, accuracy: 0.12)
+        XCTAssertEqual((anchor.frame.midY - frame.minY) / frame.height, 0.42, accuracy: 0.08)
+        XCTAssertTrue(original.contains("↔"))
+        XCTAssertTrue(original.hasPrefix("구도 ·"))
+        XCTAssertTrue(app.otherElements["focus-preview"].frame.contains(CGPoint(x: anchor.frame.midX, y: anchor.frame.midY)))
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.name = "AutomaticComposition"
+        shot.lifetime = .keepAlways
+        add(shot)
+        if original.contains("↔") {
+            stage.swipeLeft()
+            XCTAssertNotEqual(stage.label, original)
+            stage.swipeRight()
+            XCTAssertEqual(stage.label, original)
+        }
+        toggle.tap()
+        XCTAssertFalse(anchor.exists)
+        toggle.tap()
+        XCTAssertTrue(anchor.waitForExistence(timeout: 6))
+    }
+
     func testGuidedCompositionAndSettingNavigation() {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -31,8 +65,7 @@ final class CaptureTests: XCTestCase {
         let stage = app.staticTexts["coach-stage"]
         let target = app.descendants(matching: .any)["coach-target"]
         let subjectAnchor = app.descendants(matching: .any)["coach-subject-anchor"]
-        XCTAssertFalse(target.exists, "Do not draw a fixed guide before a subject is selected")
-        XCTAssertTrue(app.staticTexts["coach-instruction"].exists)
+        XCTAssertTrue(subjectAnchor.waitForExistence(timeout: 5))
         app.otherElements["focus-preview"].tap()
         XCTAssertTrue(subjectAnchor.waitForExistence(timeout: 2), "The selected subject location remains visible")
         XCTAssertTrue(app.staticTexts["coach-hint"].waitForExistence(timeout: 2))
@@ -67,7 +100,7 @@ final class CaptureTests: XCTestCase {
             XCTAssertTrue(app.buttons["exposure-iso"].label.contains("100"))
             if title != "구도" { XCTAssertFalse(target.exists) }
         }
-        XCTAssertTrue(app.staticTexts["coach-instruction"].exists)
+        XCTAssertTrue(subjectAnchor.waitForExistence(timeout: 5))
     }
 
     func testCoachingKeepsLockedExposureAndWorksWithoutAnalysis() throws {

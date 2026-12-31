@@ -1,0 +1,71 @@
+import CoreImage
+import XCTest
+@testable import AstraCoach
+
+final class CompositionTests: XCTestCase {
+    func testLargeSubjectAndClipping() {
+        XCTAssertEqual(Framing.recommend(CGRect(x: 0.1, y: 0.1, width: 0.8, height: 0.8)).map(\.name), ["중앙"])
+        XCTAssertNil(SubjectFinder.primary([CGRect(x: -0.4, y: 0, width: 0.5, height: 0.5)]))
+    }
+
+    func testOptionsAndAlignment() throws {
+        let options = Framing.recommend(CGRect(x: 0.4, y: 0.4, width: 0.2, height: 0.2))
+        XCTAssertGreaterThan(options.count, 1)
+        let first = try XCTUnwrap(options.first)
+        let p = CGPoint(x: first.target.x + 0.05, y: first.target.y)
+        XCTAssertFalse(first.aligned(p, wasAligned: false))
+        XCTAssertTrue(first.aligned(p, wasAligned: true))
+        XCTAssertEqual(Framing.recommend(CGRect(x: 0.18, y: 0.15, width: 0.2, height: 0.2)).first?.name, "삼분할")
+    }
+
+    func testContrastRejectsBlankAndFollowsSubject() throws {
+        let ctx = try XCTUnwrap(CGContext(data: nil, width: 96, height: 96, bitsPerComponent: 8,
+            bytesPerRow: 96, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0))
+        for x in [12, 50] {
+            ctx.setFillColor(gray: 0, alpha: 1)
+            ctx.fill(CGRect(x: 0, y: 0, width: 96, height: 96))
+            XCTAssertTrue(SubjectFinder.contrast(try XCTUnwrap(ctx.makeImage())).isEmpty)
+            ctx.setFillColor(gray: 1, alpha: 1)
+            ctx.fill(CGRect(x: x, y: 50, width: 24, height: 24))
+            let box = try XCTUnwrap(SubjectFinder.contrast(try XCTUnwrap(ctx.makeImage())).first)
+            XCTAssertEqual(box.midX, Double(x + 12) / 96, accuracy: 0.03)
+            XCTAssertEqual(box.midY, 34.0 / 96, accuracy: 0.03)
+        }
+    }
+}
+
+#if os(macOS)
+extension CompositionTests {
+    func testCameraFixtureMotion() throws {
+        var root = URL(fileURLWithPath: #filePath)
+        for _ in 0..<5 { root.deleteLastPathComponent() }
+        let url = root.appendingPathComponent("client/ios/SimulatorPreview/cafe.png")
+        let source = try XCTUnwrap(CIImage(contentsOf: url))
+        let image = source.transformed(by: CGAffineTransform(scaleX: 288 / source.extent.width, y: 384 / source.extent.height))
+        let ctx = CIContext()
+        let first = try XCTUnwrap(ctx.createCGImage(image, from: image.extent))
+        let start = ProcessInfo.processInfo.systemUptime
+        let box = try XCTUnwrap(SubjectFinder.primary(SubjectFinder.candidates(first)))
+        let seed = CGPoint(x: box.midX, y: box.midY)
+        XCTAssertEqual(seed.x, 0.32, accuracy: 0.09)
+        XCTAssertEqual(seed.y, 0.43, accuracy: 0.09)
+        let track = SubjectTrack(seed: seed)
+        let detection = ProcessInfo.processInfo.systemUptime - start
+        var timings = [Double]()
+        for frame in 0..<12 {
+            var buffer: CVPixelBuffer?
+            let attrs = [kCVPixelBufferIOSurfacePropertiesKey: [:] as [String: String]] as CFDictionary
+            XCTAssertEqual(CVPixelBufferCreate(nil, 288, 384, kCVPixelFormatType_32BGRA, attrs, &buffer), kCVReturnSuccess)
+            let pixels = try XCTUnwrap(buffer)
+            let dx = CGFloat(frame * 3), dy = CGFloat(frame * 2)
+            ctx.render(image.transformed(by: CGAffineTransform(translationX: dx, y: dy)), to: pixels)
+            let now = ProcessInfo.processInfo.systemUptime
+            let result = try XCTUnwrap(track.next(pixels))
+            timings.append((ProcessInfo.processInfo.systemUptime - now) * 1000)
+            XCTAssertEqual(result.x, seed.x + dx / 288, accuracy: 0.03)
+            XCTAssertEqual(result.y, seed.y - dy / 384, accuracy: 0.03)
+        }
+        print("Fixture detection ms", detection * 1000, "tracking median ms", timings.sorted()[6])
+    }
+}
+#endif

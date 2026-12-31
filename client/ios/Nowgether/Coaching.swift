@@ -3,6 +3,7 @@ import AVFoundation
 import CoreMotion
 import SwiftUI
 import Vision
+import CoreImage
 
 /// The camera queue installs this output once. Coaching and preview share the camera output but have independent lifetimes.
 struct CoachingAdvice {
@@ -20,13 +21,10 @@ final class CoachingMeter: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     private var adviceHandler: ((CoachingAdvice) -> Void)?
     private var latestMessage = ""
     private var latestTarget: CGPoint?
-    private var seedPoint = CGPoint(x: 0.5, y: 0.5)
-    private var tracker: VNTrackObjectRequest?
-    private let visionSequence = VNSequenceRequestHandler()
+    private var tracker: SubjectTrack?
     private var lastTrackTime = 0.0
     private var trackedPoint = CGPoint(x: 0.5, y: 0.5)
     private var tracking = false
-    private var trackingFailed = false
     private var lastPublishedAt = 0.0
 
     private var preview: ((CVPixelBuffer) -> Void)?
@@ -36,6 +34,39 @@ final class CoachingMeter: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         queue.async { [self] in
             preview = handler
             lastPreviewTime = 0
+        }
+    }
+
+    // Detection never queues a backlog of camera frames. Tracking takes over after acquisition.
+    private let detector = DispatchQueue(label: "nowgether.subject", qos: .userInitiated)
+    private let context = CIContext(options: [.cacheIntermediates: false])
+    private var detection: (([CGRect]) -> Void)?
+    private var detecting = false
+    private var lastDetection = -Double.infinity
+
+    func search(orientation: AVCaptureVideoOrientation, _ handler: @escaping ([CGRect]) -> Void) {
+        queue.async { [self] in
+            detection = handler
+            #if targetEnvironment(simulator)
+            detector.async {
+                let boxes = Camera.sample(for: orientation).cgImage.map(SubjectFinder.candidates) ?? []
+                handler(boxes)
+            }
+            #endif
+        }
+    }
+
+    private func detect(_ pixels: CVPixelBuffer, now: Double) {
+        guard let handler = detection, !detecting, now - lastDetection >= 0.45 else { return }
+        detecting = true
+        lastDetection = now
+        detector.async { [self] in
+            defer { queue.async { self.detecting = false } }
+            let raw = CIImage(cvPixelBuffer: pixels)
+            let factor = min(1, 384 / max(raw.extent.width, raw.extent.height))
+            let small = raw.transformed(by: CGAffineTransform(scaleX: factor, y: factor))
+            guard let image = context.createCGImage(small, from: small.extent) else { return }
+            handler(SubjectFinder.candidates(image))
         }
     }
 
@@ -55,6 +86,7 @@ final class CoachingMeter: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
 
     func stop() {
         queue.async { [self] in
+            detection = nil
             sample = nil
             adviceHandler = nil
             tracker = nil
@@ -73,6 +105,7 @@ final class CoachingMeter: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
             var previous: Double?
             var stable = 0
             var lastHint = ""
+            detection = nil
             adviceHandler = onHint
             latestMessage = ""
             latestTarget = nil
@@ -98,7 +131,7 @@ final class CoachingMeter: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
                 latestTarget = nil
                 onHint(CoachingAdvice(message: "", target: nil, anchor: trackedPoint, tracking: tracking))
             }
-            sample = { [self] luma, clipped, shake in
+            sample = { luma, clipped, shake in
                 guard !device.isAdjustingExposure, !device.isAdjustingFocus else {
                     stable = 0
                     clearHint()
@@ -110,7 +143,7 @@ final class CoachingMeter: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
                     clearHint()
                     return
                 }
-                var scene = Self.scene(point: tracking ? trackedPoint : point, stable: stable)
+                var scene = Self.scene(point: point, stable: stable)
                 scene.subjectLuma = luma
                 scene.clippedFraction = clipped
                 scene.shakeSpeed = shake
@@ -129,11 +162,9 @@ final class CoachingMeter: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
                 publish(Astra.decide(scene), now: ProcessInfo.processInfo.systemUptime)
             }
             focus = sensor
-            seedPoint = sensor
+            tracker = SubjectTrack(seed: sensor)
             trackedPoint = sensor
             tracking = false
-            trackingFailed = false
-            tracker = nil
             lastTrackTime = 0
             lastPublishedAt = 0
             lens = device
@@ -155,38 +186,17 @@ final class CoachingMeter: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     func captureOutput(_ output: AVCaptureOutput, didOutput buffer: CMSampleBuffer, from connection: AVCaptureConnection) {
         guard let pixels = CMSampleBufferGetImageBuffer(buffer) else { return }
         let now = ProcessInfo.processInfo.systemUptime
+        detect(pixels, now: now)
         if adviceHandler != nil && now - lastTrackTime >= 1.0 / 10 {
             lastTrackTime = now
-            if tracker == nil && !trackingFailed {
-                let side: CGFloat = 0.12
-                let box = CGRect(x: max(0, min(1 - side, seedPoint.x - side / 2)),
-                                 y: max(0, min(1 - side, 1 - seedPoint.y - side / 2)),
-                                 width: side, height: side)
-                tracker = VNTrackObjectRequest(detectedObjectObservation: VNDetectedObjectObservation(boundingBox: box))
-                tracker?.trackingLevel = .accurate
-                tracking = true
-            }
             if let tracker {
-                do {
-                    try visionSequence.perform([tracker], on: pixels, orientation: .right)
-                    if let observation = tracker.results?.first as? VNDetectedObjectObservation,
-                       observation.confidence >= 0.35 {
-                        self.tracker?.inputObservation = observation
-                        trackedPoint = CGPoint(x: observation.boundingBox.midX, y: 1 - observation.boundingBox.midY)
-                        focus = trackedPoint
-                    } else {
-                        self.tracker = nil
-                        trackedPoint = seedPoint
-                        focus = seedPoint
-                        tracking = false
-                        trackingFailed = true
-                    }
-                } catch {
+                if let point = tracker.next(pixels) {
+                    trackedPoint = point
+                    focus = point
+                    tracking = true
+                } else {
                     self.tracker = nil
-                    trackedPoint = seedPoint
-                    focus = seedPoint
                     tracking = false
-                    trackingFailed = true
                 }
             }
             adviceHandler?(CoachingAdvice(message: latestMessage, target: latestTarget,
@@ -308,6 +318,82 @@ struct CoachingOverlay: View {
     @State private var trackedAnchor: CGPoint?
     @State private var trackingActive = false
     @State private var ticket = UUID()
+    @State private var options = [Framing]()
+    @State private var choice = 0
+    @State private var aligned = false
+    @State private var automatic = false
+    @State private var analysisSize = CGSize.zero
+
+    private var stageTitle: String {
+        guard lesson == .frame, !options.isEmpty else { return lesson.rawValue }
+        let name = options[choice].name
+        return options.count > 1 ? "구도 · \(name)  \(choice + 1)/\(options.count)  ↔" : "구도 · " + name
+    }
+
+    private func cycle(_ step: Int) {
+        guard lesson == .frame, options.count > 1, let point = trackedAnchor else { return }
+        choice = (choice + step + options.count) % options.count
+        aligned = false
+        place(point)
+    }
+
+    private func place(_ point: CGPoint) {
+        guard !options.isEmpty, analysisSize.width > 0, analysisSize.height > 0 else { return }
+        let option = options[choice]
+        let p = CGPoint(x: point.x / analysisSize.width, y: point.y / analysisSize.height)
+        trackedAnchor = point
+        guideOrigin = point
+        aligned = option.aligned(p, wasAligned: aligned)
+        guideTarget = aligned ? nil : option.target
+        if aligned {
+            hint = "구도가 맞았어요. 지금 촬영해 보세요."
+            return
+        }
+        let dx = p.x - option.target.x, dy = p.y - option.target.y
+        let x = rotation.degrees == 0 ? dx : (rotation.degrees > 0 ? dy : -dy)
+        let y = rotation.degrees == 0 ? dy : (rotation.degrees > 0 ? -dx : dx)
+        let direction = abs(x) > abs(y) ? (x > 0 ? "오른쪽" : "왼쪽") : (y > 0 ? "아래" : "위")
+        hint = "카메라를 " + direction + "으로 움직여 원에 맞추세요."
+    }
+
+    private func search(_ size: CGSize) {
+        clear()
+        guard enabled, lesson == .frame, size.width > 0, size.height > 0 else { return }
+        #if targetEnvironment(simulator)
+        if ProcessInfo.processInfo.arguments.contains("-noCoachAnalysis") { return }
+        #endif
+        let current = ticket
+        #if DEBUG
+        let started = ProcessInfo.processInfo.systemUptime
+        #endif
+        #if targetEnvironment(simulator)
+        let imageSize = Camera.sample(for: camera.orientation).size
+        let factor = max(size.width / imageSize.width, size.height / imageSize.height) * camera.zoomFactor
+        let w = imageSize.width * factor, h = imageSize.height * factor
+        #endif
+        camera.coaching.search(orientation: camera.orientation) { regions in
+            DispatchQueue.main.async {
+                guard current == ticket, enabled, lesson == .frame else { return }
+                let boxes: [CGRect] = regions.compactMap { box in
+                    #if targetEnvironment(simulator)
+                    let rect = CGRect(x: (size.width - w) / 2 + w * box.minX, y: (size.height - h) / 2 + h * box.minY,
+                                      width: w * box.width, height: h * box.height)
+                    #else
+                    guard let layer = camera.previewLayer else { return nil }
+                    let rect = layer.layerRectConverted(fromMetadataOutputRect: box)
+                    #endif
+                    return CGRect(x: rect.minX / size.width, y: rect.minY / size.height,
+                                  width: rect.width / size.width, height: rect.height / size.height)
+                }
+                guard let subject = SubjectFinder.primary(boxes) else { return }
+                #if DEBUG
+                print("Composition first result ms", Int((ProcessInfo.processInfo.systemUptime - started) * 1000))
+                #endif
+                update(point: CGPoint(x: subject.midX * size.width, y: subject.midY * size.height),
+                       size: size, subject: subject)
+            }
+        }
+    }
 
     var body: some View {
         GeometryReader { geometry in
@@ -361,14 +447,20 @@ struct CoachingOverlay: View {
             HStack(spacing: 6) {
                 if enabled {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(lesson.rawValue).font(.caption.bold()).foregroundStyle(.mint)
+                        Text(stageTitle).font(.caption.bold()).foregroundStyle(.mint)
                             .accessibilityIdentifier("coach-stage")
                         Text(instruction).shadow(color: .black, radius: 2).font(.footnote.bold()).lineLimit(2).minimumScaleFactor(0.8)
                             .accessibilityIdentifier(lesson == .frame && !hint.isEmpty ? "coach-hint" : "coach-instruction")
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.leading, 10)
-                    .allowsHitTesting(false)
+                    .contentShape(Rectangle())
+                    .gesture(DragGesture(minimumDistance: 20).onEnded { value in
+                        if abs(value.translation.width) > abs(value.translation.height) {
+                            cycle(value.translation.width < 0 ? 1 : -1)
+                        }
+                    })
+                    .accessibilityAction(named: "다음 구도") { cycle(1) }
                     Button(action: advance) {
                         Image(systemName: lesson == .ready ? "arrow.counterclockwise" : "arrow.right")
                             .frame(width: 44, height: 44).background(.mint, in: Circle()).foregroundStyle(.black)
@@ -396,19 +488,26 @@ struct CoachingOverlay: View {
                    alignment: rotation != .zero ? .center : (lowerGuide ? .bottomTrailing : .topTrailing))
             .frame(maxWidth: .infinity, maxHeight: .infinity,
                    alignment: rotation.degrees < 0 ? .topLeading : .topTrailing)
+            .onAppear { search(geometry.size) }
+            .onChange(of: lesson) { _ in search(geometry.size) }
             .onChange(of: selected) { control in if control != nil { page = .frame } }
             .onChange(of: camera.focusPoint) { point in
                 if let point { update(point: point, size: geometry.size) }
             }
-            .onChange(of: enabled) { _ in update(point: camera.focusPoint, size: geometry.size) }
-            .onChange(of: camera.zoomFactor) { _ in clear() }
-            .onChange(of: exposure) { _ in clear() }
+            .onChange(of: enabled) { _ in search(geometry.size) }
+            .onChange(of: camera.orientation) { _ in search(geometry.size) }
+            .onChange(of: camera.zoomFactor) { _ in search(geometry.size) }
+            .onChange(of: exposure) { _ in search(geometry.size) }
             .onDisappear { clear() }
         }
     }
 
     private func clear() {
         ticket = UUID()
+        options = []
+        choice = 0
+        aligned = false
+        automatic = false
         hint = ""
         guideOrigin = nil
         guideTarget = nil
@@ -417,16 +516,23 @@ struct CoachingOverlay: View {
         camera.coaching.stop()
     }
 
-    private func update(point: CGPoint?, size: CGSize) {
+    private func update(point: CGPoint?, size: CGSize, subject: CGRect? = nil) {
         guard enabled, let point, size.width > 0, size.height > 0 else { return }
         clear()
         guideOrigin = point
         trackedAnchor = point
+        analysisSize = size
+        if let subject {
+            automatic = true
+            options = Framing.recommend(subject)
+            place(point)
+        }
         let normalized = CGPoint(x: point.x / size.width, y: point.y / size.height)
         #if targetEnvironment(simulator)
         #if DEBUG
         guard !ProcessInfo.processInfo.arguments.contains("-noCoachAnalysis") else { return }
         #endif
+        if automatic { trackingActive = true; return }
         let decision = Astra.decide(CoachingMeter.scene(point: normalized, stable: 3))
         hint = decision.shortMessage
         if decision.action == .frameThirds, let x = decision.target?.x, let y = decision.target?.y {
@@ -445,15 +551,33 @@ struct CoachingOverlay: View {
                 trackingActive = advice.tracking
                 if let layer = camera.previewLayer {
                     let anchor = layer.layerPointConverted(fromCaptureDevicePoint: advice.anchor)
+                    if automatic {
+                        if !advice.tracking || !layer.bounds.contains(anchor) {
+                            search(size)
+                        } else {
+                            place(anchor)
+                        }
+                        return
+                    }
                     trackedAnchor = anchor
                     guideOrigin = anchor
-                    guideTarget = advice.target
+                    let normalized = CGPoint(x: anchor.x / size.width, y: anchor.y / size.height)
+                    let composition = Astra.decide(CoachingMeter.scene(point: normalized, stable: 3))
+                    if advice.target != nil || advice.message.isEmpty {
+                        guideTarget = composition.target.flatMap { target in
+                            guard let x = target.x, let y = target.y else { return nil }
+                            return CGPoint(x: x, y: y)
+                        }
+                        hint = composition.shortMessage
+                    } else {
+                        guideTarget = nil
+                    }
                 } else {
                     trackedAnchor = point
                     guideOrigin = point
-                    guideTarget = advice.target
+                    guideTarget = nil
                 }
-                if !advice.tracking { hint = "대상 추적을 놓쳤어요. 피사체를 다시 탭해 위치를 지정하세요." }
+                if !advice.tracking { guideTarget = nil; hint = "대상 추적을 놓쳤어요. 피사체를 다시 탭해 위치를 지정하세요." }
             }
         }
         #endif
