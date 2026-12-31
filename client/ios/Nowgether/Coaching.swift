@@ -11,6 +11,7 @@ struct CoachingAdvice {
     let target: CGPoint?
     let anchor: CGPoint
     let tracking: Bool
+    var tilt: Double? = nil
 }
 
 final class CoachingMeter: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
@@ -40,17 +41,17 @@ final class CoachingMeter: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     // Detection never queues a backlog of camera frames. Tracking takes over after acquisition.
     private let detector = DispatchQueue(label: "nowgether.subject", qos: .userInitiated)
     private let context = CIContext(options: [.cacheIntermediates: false])
-    private var detection: (([CGRect]) -> Void)?
+    private var detection: (([(CGRect, [CGPoint])]) -> Void)?
     private var detecting = false
     private var lastDetection = -Double.infinity
 
-    func search(orientation: AVCaptureVideoOrientation, _ handler: @escaping ([CGRect]) -> Void) {
+    func search(orientation: AVCaptureVideoOrientation, _ handler: @escaping ([(CGRect, [CGPoint])]) -> Void) {
         queue.async { [self] in
             detection = handler
             #if targetEnvironment(simulator)
             detector.async {
-                let boxes = Camera.sample(for: orientation).cgImage.map(SubjectFinder.candidates) ?? []
-                handler(boxes)
+                guard let image = Camera.sample(for: orientation).cgImage else { return }
+                handler(SubjectFinder.candidates(image).map { ($0, Guide.outline(image, box: $0)) })
             }
             #endif
         }
@@ -66,7 +67,7 @@ final class CoachingMeter: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
             let factor = min(1, 384 / max(raw.extent.width, raw.extent.height))
             let small = raw.transformed(by: CGAffineTransform(scaleX: factor, y: factor))
             guard let image = context.createCGImage(small, from: small.extent) else { return }
-            handler(SubjectFinder.candidates(image))
+            handler(SubjectFinder.candidates(image).map { ($0, Guide.outline(image, box: $0)) })
         }
     }
 
@@ -92,12 +93,17 @@ final class CoachingMeter: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
             tracker = nil
             tracking = false
             motion.stopGyroUpdates()
+            motion.stopDeviceMotionUpdates()
         }
     }
 
     func start(point: CGPoint, sensor: CGPoint, device: AVCaptureDevice,
                limits: ExposureCapabilities, biasLocked: Bool, onHint: @escaping (CoachingAdvice) -> Void) {
         queue.async { [self] in
+            if motion.isDeviceMotionAvailable {
+                motion.deviceMotionUpdateInterval = 1.0 / 15
+                motion.startDeviceMotionUpdates()
+            }
             if motion.isGyroAvailable {
                 motion.gyroUpdateInterval = 1.0 / 30
                 motion.startGyroUpdates()
@@ -122,14 +128,14 @@ final class CoachingMeter: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
                 latestMessage = message
                 latestTarget = target
                 lastPublishedAt = now
-                onHint(CoachingAdvice(message: message, target: target, anchor: trackedPoint, tracking: tracking))
+                onHint(CoachingAdvice(message: message, target: target, anchor: trackedPoint, tracking: tracking, tilt: motion.deviceMotion.flatMap { Guide.tilt(x: $0.gravity.x, y: $0.gravity.y) }))
             }
             func clearHint() {
                 guard !lastHint.isEmpty else { return }
                 lastHint = ""
                 latestMessage = ""
                 latestTarget = nil
-                onHint(CoachingAdvice(message: "", target: nil, anchor: trackedPoint, tracking: tracking))
+                onHint(CoachingAdvice(message: "", target: nil, anchor: trackedPoint, tracking: tracking, tilt: motion.deviceMotion.flatMap { Guide.tilt(x: $0.gravity.x, y: $0.gravity.y) }))
             }
             sample = { luma, clipped, shake in
                 guard !device.isAdjustingExposure, !device.isAdjustingFocus else {
@@ -200,7 +206,7 @@ final class CoachingMeter: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
                 }
             }
             adviceHandler?(CoachingAdvice(message: latestMessage, target: latestTarget,
-                                          anchor: trackedPoint, tracking: tracking))
+                                          anchor: trackedPoint, tracking: tracking, tilt: motion.deviceMotion.flatMap { Guide.tilt(x: $0.gravity.x, y: $0.gravity.y) }))
         }
         if let preview {
             let time = ProcessInfo.processInfo.systemUptime
@@ -320,6 +326,10 @@ struct CoachingOverlay: View {
     @State private var ticket = UUID()
     @State private var options = [Framing]()
     @State private var choice = 0
+    @State private var tilt: Double?
+    @State private var silhouette = [CGPoint]()
+    @State private var extent = CGSize.zero
+    @State private var lastSuccess = -Double.infinity
     @State private var aligned = false
     @State private var automatic = false
     @State private var analysisSize = CGSize.zero
@@ -343,10 +353,16 @@ struct CoachingOverlay: View {
         let p = CGPoint(x: point.x / analysisSize.width, y: point.y / analysisSize.height)
         trackedAnchor = point
         guideOrigin = point
+        let wasAligned = aligned
         aligned = option.aligned(p, wasAligned: aligned)
+        let now = ProcessInfo.processInfo.systemUptime
+        if aligned && !wasAligned && now - lastSuccess > 2 {
+            lastSuccess = now
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+        }
         guideTarget = aligned ? nil : option.target
         if aligned {
-            hint = "구도가 맞았어요. 지금 촬영해 보세요."
+            hint = "구도 위치 일치 ✓"
             return
         }
         let dx = p.x - option.target.x, dy = p.y - option.target.y
@@ -374,7 +390,7 @@ struct CoachingOverlay: View {
         camera.coaching.search(orientation: camera.orientation) { regions in
             DispatchQueue.main.async {
                 guard current == ticket, enabled, lesson == .frame else { return }
-                let boxes: [CGRect] = regions.compactMap { box in
+                func convert(_ box: CGRect) -> CGRect? {
                     #if targetEnvironment(simulator)
                     let rect = CGRect(x: (size.width - w) / 2 + w * box.minX, y: (size.height - h) / 2 + h * box.minY,
                                       width: w * box.width, height: h * box.height)
@@ -385,19 +401,44 @@ struct CoachingOverlay: View {
                     return CGRect(x: rect.minX / size.width, y: rect.minY / size.height,
                                   width: rect.width / size.width, height: rect.height / size.height)
                 }
-                guard let subject = SubjectFinder.primary(boxes) else { return }
+                let boxes = regions.compactMap { convert($0.0) }
+                let unit = CGRect(x: 0, y: 0, width: 1, height: 1)
+                guard let subject = SubjectFinder.primary(boxes),
+                      let index = boxes.firstIndex(where: { $0.intersection(unit) == subject }) else { return }
+                let (raw, contour) = regions[index]
+                let offsets = contour.compactMap { v -> CGPoint? in
+                    let dot = CGRect(x: raw.minX + v.x * raw.width, y: raw.minY + v.y * raw.height,
+                                     width: 0.0001, height: 0.0001)
+                    guard let mapped = convert(dot) else { return nil }
+                    return CGPoint(x: (mapped.midX - subject.midX) * size.width,
+                                   y: (mapped.midY - subject.midY) * size.height)
+                }
+                #if DEBUG && targetEnvironment(simulator)
+                if ProcessInfo.processInfo.arguments.contains("-guideFixture") {
+                    update(point: CGPoint(x: size.width/2, y: size.height/2), size: size,
+                           subject: CGRect(x: 0.42, y: 0.42, width: 0.16, height: 0.16))
+                    tilt = 8
+                    return
+                }
+                #endif
                 #if DEBUG
                 print("Composition first result ms", Int((ProcessInfo.processInfo.systemUptime - started) * 1000))
                 #endif
                 update(point: CGPoint(x: subject.midX * size.width, y: subject.midY * size.height),
-                       size: size, subject: subject)
+                       size: size, subject: subject, offsets: offsets)
             }
         }
     }
 
     var body: some View {
         GeometryReader { geometry in
-            if enabled {
+            if enabled, let option = options.indices.contains(choice) ? options[choice] : nil,
+               let anchor = trackedAnchor {
+                CompositionLines(option: option, anchor: anchor, extent: extent, outline: silhouette,
+                                 aligned: aligned, rotation: rotation, tilt: tilt,
+                                 zoom: camera.zoomFactor, minimum: camera.lensStops.min() ?? 1)
+                    .allowsHitTesting(false)
+            } else if enabled {
                 Path { path in
                     for fraction in [CGFloat(1)/3, CGFloat(2)/3] {
                         let x = geometry.size.width * fraction
@@ -504,6 +545,8 @@ struct CoachingOverlay: View {
 
     private func clear() {
         ticket = UUID()
+        tilt = nil
+        silhouette = []
         options = []
         choice = 0
         aligned = false
@@ -516,7 +559,7 @@ struct CoachingOverlay: View {
         camera.coaching.stop()
     }
 
-    private func update(point: CGPoint?, size: CGSize, subject: CGRect? = nil) {
+    private func update(point: CGPoint?, size: CGSize, subject: CGRect? = nil, offsets: [CGPoint] = []) {
         guard enabled, let point, size.width > 0, size.height > 0 else { return }
         clear()
         guideOrigin = point
@@ -524,7 +567,15 @@ struct CoachingOverlay: View {
         analysisSize = size
         if let subject {
             automatic = true
-            options = Framing.recommend(subject)
+            extent = CGSize(width: subject.width * size.width, height: subject.height * size.height)
+            silhouette = offsets
+            let landscape = rotation != .zero
+            let local = offsets.map { point -> CGPoint in
+                let x = point.x / extent.width, y = point.y / extent.height
+                if !landscape { return CGPoint(x: 0.5+x, y: 0.5+y) }
+                return CGPoint(x: 0.5+y, y: rotation.degrees > 0 ? 0.5-x : 0.5+x)
+            }
+            options = Framing.recommend(subject, tapered: Guide.tapered(local))
             place(point)
         }
         let normalized = CGPoint(x: point.x / size.width, y: point.y / size.height)
@@ -548,6 +599,7 @@ struct CoachingOverlay: View {
             DispatchQueue.main.async {
                 guard ticket == current else { return }
                 hint = advice.message
+                tilt = advice.tilt
                 trackingActive = advice.tracking
                 if let layer = camera.previewLayer {
                     let anchor = layer.layerPointConverted(fromCaptureDevicePoint: advice.anchor)
@@ -581,5 +633,94 @@ struct CoachingOverlay: View {
             }
         }
         #endif
+    }
+}
+
+private struct CompositionLines: View {
+    let option: Framing
+    let anchor: CGPoint
+    let extent: CGSize
+    let outline: [CGPoint]
+    let aligned: Bool
+    let rotation: Angle
+    let tilt: Double?
+    let zoom: CGFloat
+    let minimum: CGFloat
+
+    var body: some View {
+        GeometryReader { geo in
+            let w = geo.size.width, h = geo.size.height
+            let target = CGPoint(x: w * option.target.x, y: h * option.target.y)
+            let scale = max(minimum / zoom, Guide.scale(max(extent.width/w, extent.height/h)))
+            let color = aligned ? Color.mint : Color.yellow
+            let side = min(w,h) * 0.68
+            Canvas { ctx, _ in
+                var lines = Path()
+                func line(_ a: CGPoint, _ b: CGPoint) {
+                    lines.move(to: a)
+                    lines.addLine(to: b)
+                }
+                if option.name == "원뿔" {
+                    let points = [CGPoint(x: 0,y: -side/2), CGPoint(x: side/2,y: side/2),
+                                  CGPoint(x: -side/2,y: side/2)]
+                    lines.addLines(points.map {
+                        let p = $0.applying(.init(rotationAngle: rotation.radians))
+                        return CGPoint(x: target.x+p.x, y: target.y+p.y)
+                    })
+                    lines.closeSubpath()
+                } else {
+                    let thirds: [CGFloat] = [1/3, 2/3]
+                    for f in option.name == "삼분할" || option.name == "좌우 여백" ? thirds : [0.5] {
+                        line(CGPoint(x: w*f,y: 0), CGPoint(x: w*f,y: h))
+                    }
+                    for f in option.name == "삼분할" || option.name == "상하 여백" ? thirds : [0.5] {
+                        line(CGPoint(x: 0,y: h*f), CGPoint(x: w,y: h*f))
+                    }
+                }
+                ctx.stroke(lines, with: .color(.white.opacity(0.65)), lineWidth: 1)
+                if !outline.isEmpty {
+                    var shape = Path()
+                    shape.addLines(outline.map { CGPoint(x: anchor.x+$0.x, y: anchor.y+$0.y) })
+                    shape.closeSubpath()
+                    ctx.fill(shape, with: .color(color.opacity(0.09)))
+                    ctx.stroke(shape, with: .color(color.opacity(0.85)), lineWidth: 1.5)
+                }
+                if abs(scale-1) > 0.05 {
+                    let width = extent.width*scale, height = extent.height*scale
+                    let rect = CGRect(x: target.x-width/2,y: target.y-height/2,width: width,height: height)
+                    ctx.stroke(Path(roundedRect: rect, cornerRadius: 10), with: .color(.yellow),
+                               style: StrokeStyle(lineWidth: 1.5, dash: [6,4]))
+                }
+            }
+            if let tilt {
+                ZStack {
+                    Capsule().fill(.white).frame(width: 112,height: 1)
+                    Capsule().fill(abs(tilt) < 2 ? .mint : .yellow).frame(width: 78,height: 3)
+                        .rotationEffect(.degrees(tilt))
+                }
+                .rotationEffect(rotation).position(x: w/2, y: h/2)
+            }
+            if aligned {
+                Image(systemName: "checkmark.circle.fill").font(.system(size: 32))
+                    .foregroundStyle(.black, .mint).rotationEffect(rotation).position(anchor)
+            }
+            let status = summary(scale)
+            if !status.isEmpty {
+                Text(status).font(.caption.bold()).monospacedDigit().foregroundStyle(.white)
+                    .padding(.horizontal, 10).padding(.vertical, 5).background(.black.opacity(0.62), in: Capsule())
+                    .rotationEffect(rotation)
+                    .position(x: w/2 - sin(rotation.radians)*side*0.28,
+                              y: h/2 + cos(rotation.radians)*side*0.28)
+                    .accessibilityIdentifier("composition-status")
+            }
+        }
+        .clipped()
+    }
+
+    private func summary(_ scale: CGFloat) -> String {
+        var labels = aligned ? ["✓ 위치 일치"] : []
+        if let tilt { labels.append(abs(tilt) < 2 ? "수평" : String(format: "%+.0f°", tilt)) }
+        if abs(scale-1) > 0.05 { labels.append(String(format: "추천 %.1f×", zoom*scale)) }
+        return labels.joined(separator: "  ·  ")
     }
 }
