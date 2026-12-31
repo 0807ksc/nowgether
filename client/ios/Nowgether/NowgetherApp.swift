@@ -873,8 +873,9 @@ struct FocusPreview: View {
     @Environment(\.controlAngle) private var controlAngle
     @ObservedObject var camera: Camera
     @Binding var exposure: ExposureSettings
-    let coachingBrightness: Bool
-    let dialOpen: Bool
+    @Binding var selected: ExposureControl?
+    private var coachingBrightness: Bool { selected == .bias }
+    private var dialOpen: Bool { selected != nil && !coachingBrightness }
     private struct BrightnessAnchor: Equatable {
         let point: CGPoint?
         let angle: Angle
@@ -972,7 +973,10 @@ struct FocusPreview: View {
                         .disabled(camera.busy)
                 }
             }
-            // Both pinch contacts must share a recognizer even when one lands on the sun.
+            .overlay(alignment: .top) {
+                CoachingOverlay(camera: camera, exposure: exposure, selected: $selected)
+            }
+            // Both pinch contacts must share a recognizer, including the coach swipe area.
             .simultaneousGesture(
                 MagnificationGesture().updating($pinchScale) { scale, value, _ in value = scale }
             )
@@ -1060,7 +1064,7 @@ private struct ComparisonImage: View {
             .overlay {
                 if let thumbnail {
                     Image(uiImage: thumbnail).resizable().aspectRatio(contentMode: compact ? .fill : .fit)
-                        .accessibilityLabel("비교 사진")
+                        .accessibilityLabel(compact ? "보관함 미리보기" : "비교 사진")
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: 8))
@@ -1145,9 +1149,7 @@ struct CameraScreen: View {
                 case .starting: Color.black
                 case .interrupted: Text("카메라 사용이 잠시 중단됐어요.")
                 case .ready:
-                    FocusPreview(camera: camera, exposure: $exposure, coachingBrightness: selectedControl == .bias,
-                                 dialOpen: selectedControl != nil && selectedControl != .bias)
-                        .overlay(alignment: .top) { CoachingOverlay(camera: camera, exposure: exposure, selected: $selectedControl) }
+                    FocusPreview(camera: camera, exposure: $exposure, selected: $selectedControl)
                         .overlay {
                             if let notice = camera.exposureNotice {
                                 Text(notice).font(.caption.bold()).padding(6)
