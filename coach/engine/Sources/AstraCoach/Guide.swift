@@ -16,23 +16,30 @@ public enum Guide {
     public static func outline(_ image: CGImage, box: CGRect) -> [CGPoint] {
         let pixels = box.applying(.init(scaleX: CGFloat(image.width), y: CGFloat(image.height)))
         guard let crop = image.cropping(to: pixels),
-              let ctx = CGContext(data: nil, width: 32, height: 32, bitsPerComponent: 8,
-                                  bytesPerRow: 32, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0),
+              let ctx = CGContext(data: nil, width: 64, height: 64, bitsPerComponent: 8,
+                                  bytesPerRow: 64, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0),
               let data = ctx.data?.assumingMemoryBound(to: UInt8.self) else { return [] }
-        ctx.draw(crop, in: CGRect(x: 0, y: 0, width: 32, height: 32))
+        ctx.draw(crop, in: CGRect(x: 0, y: 0, width: 64, height: 64))
         var left = [CGPoint](), right = [CGPoint]()
-        for row in stride(from: 1, to: 31, by: 2) {
+        for row in stride(from: 1, to: 63, by: 2) {
             func edge(_ columns: [Int]) -> Int? {
                 columns.first { i in
-                    let k = row * 32 + i
+                    let k = row * 64 + i
                     return abs(Int(data[k+1]) - Int(data[k-1])) > 20
                 }
             }
-            guard let a = edge(Array(1...15)), let b = edge(Array((16...30).reversed())), b-a >= 3 else { continue }
-            left.append(CGPoint(x: CGFloat(a)/32, y: CGFloat(row)/32))
-            right.append(CGPoint(x: CGFloat(b)/32, y: CGFloat(row)/32))
+            guard let a = edge(Array(1...31)), let b = edge(Array((32...62).reversed())), b-a >= 3 else { continue }
+            left.append(CGPoint(x: CGFloat(a)/64, y: CGFloat(row)/64))
+            right.append(CGPoint(x: CGFloat(b)/64, y: CGFloat(row)/64))
         }
-        return left.count >= 7 ? left + right.reversed() : []
+        guard left.count >= 12 else { return [] }
+        func smooth(_ edge: [CGPoint]) -> [CGPoint] {
+            edge.indices.map { i in
+                let sample = edge[max(0,i-2)...min(edge.count-1,i+2)].map { $0.x }.sorted()
+                return CGPoint(x: sample[sample.count/2], y: edge[i].y)
+            }
+        }
+        return smooth(left) + smooth(right).reversed()
     }
 
     public static func tapered(_ points: [CGPoint]) -> Bool {

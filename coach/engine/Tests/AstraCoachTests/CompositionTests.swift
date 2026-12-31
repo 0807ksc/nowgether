@@ -3,6 +3,44 @@ import XCTest
 @testable import AstraCoach
 
 final class CompositionTests: XCTestCase {
+    func testSceneStructure() {
+        var grid = [Int](repeating: 40, count: 1024)
+        XCTAssertNil(FrameAnalysis.pattern(grid))
+        var framed = grid
+        for y in 5...26 {
+            for x in 5...26 { framed[y*32+x] = 180 }
+        }
+        XCTAssertEqual(FrameAnalysis.pattern(framed), "프레임 속 프레임")
+        for i in grid.indices where (8...23).contains(i%32) { grid[i] = 180 }
+        XCTAssertEqual(FrameAnalysis.pattern(grid), "좌우 대칭")
+        for d in 2...15 {
+            let dx = Int(Double(d)*0.75)
+            for x in (15-dx)...(16+dx) { grid[(16+d)*32+x] = 255 }
+        }
+        XCTAssertEqual(FrameAnalysis.pattern(grid), "소실점")
+        let box = CGRect(x: 0.38,y: 0.38,width: 0.24,height: 0.24)
+        XCTAssertEqual(Framing.recommend(box, structure: FrameAnalysis.pattern(grid)).first?.name, "소실점")
+    }
+
+    func testMaskSeparation() throws {
+        var buffer: CVPixelBuffer?
+        CVPixelBufferCreate(nil, 64, 64, kCVPixelFormatType_OneComponent8, nil, &buffer)
+        let mask = try XCTUnwrap(buffer)
+        CVPixelBufferLockBaseAddress(mask, [])
+        let bytes = try XCTUnwrap(CVPixelBufferGetBaseAddress(mask)).assumingMemoryBound(to: UInt8.self)
+        for y in 0..<64 {
+            for x in 0..<64 {
+                let inside = (8..<56).contains(y) && (8..<56).contains(x)
+                bytes[y*CVPixelBufferGetBytesPerRow(mask)+x] = inside ? (x < 32 ? 1 : 2) : 0
+            }
+        }
+        CVPixelBufferUnlockBaseAddress(mask, [])
+        let regions = FrameAnalysis.trace(mask)
+        XCTAssertEqual(regions.count, 2)
+        XCTAssertEqual(regions.first?.0.maxX, 0.5)
+        XCTAssertEqual(regions.last?.0.minX, 0.5)
+    }
+
     func testGuide() throws {
         XCTAssertNil(Guide.tilt(x: 0, y: 0))
         XCTAssertEqual(Guide.tilt(x: 1, y: 0), 0)
@@ -63,6 +101,11 @@ extension CompositionTests {
         let image = source.transformed(by: CGAffineTransform(scaleX: 288 / source.extent.width, y: 384 / source.extent.height))
         let ctx = CIContext()
         let first = try XCTUnwrap(ctx.createCGImage(image, from: image.extent))
+        let scene = FrameAnalysis(first)
+        print("Scene fixture", scene.segmented, scene.regions.map { $0.0 })
+        let selected = try XCTUnwrap(SubjectFinder.primary(scene.regions.map { $0.0 }, salient: scene.salient))
+        XCTAssertEqual(selected.midX, 0.32, accuracy: 0.09)
+        XCTAssertEqual(selected.midY, 0.43, accuracy: 0.09)
         let start = ProcessInfo.processInfo.systemUptime
         let box = try XCTUnwrap(SubjectFinder.primary(SubjectFinder.candidates(first)))
         let seed = CGPoint(x: box.midX, y: box.midY)
