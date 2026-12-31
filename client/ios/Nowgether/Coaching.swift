@@ -24,6 +24,7 @@ final class CoachingMeter: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     private var latestTarget: CGPoint?
     private var tracker: SubjectTrack?
     private var lastTrackTime = 0.0
+    private var lastGoodTrack = -Double.infinity
     private var trackedPoint = CGPoint(x: 0.5, y: 0.5)
     private var tracking = false
     private var lastPublishedAt = 0.0
@@ -207,6 +208,7 @@ final class CoachingMeter: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
             trackedPoint = sensor
             tracking = false
             lastTrackTime = 0
+            lastGoodTrack = -Double.infinity
             lastPublishedAt = 0
             lens = device
         }
@@ -235,7 +237,8 @@ final class CoachingMeter: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
                     trackedPoint = point
                     focus = point
                     tracking = true
-                } else {
+                    lastGoodTrack = now
+                } else if now - lastGoodTrack >= 0.24 {
                     self.tracker = nil
                     tracking = false
                 }
@@ -363,6 +366,7 @@ struct CoachingOverlay: View {
     @State private var ticket = UUID()
     @State private var options = [Framing]()
     @State private var choice = 0
+    @State private var motion = GuideMotion(seed: .zero)
     @State private var tilt: Double?
     @State private var silhouette = [CGPoint]()
     @State private var extent = CGSize.zero
@@ -405,7 +409,7 @@ struct CoachingOverlay: View {
         let dx = p.x - option.target.x, dy = p.y - option.target.y
         let x = rotation.degrees == 0 ? dx : (rotation.degrees > 0 ? dy : -dy)
         let y = rotation.degrees == 0 ? dy : (rotation.degrees > 0 ? -dx : dx)
-        let direction = abs(x) > abs(y) ? (x > 0 ? "오른쪽" : "왼쪽") : (y > 0 ? "아래" : "위")
+        let direction = motion.useHorizontal(x: x,y: y) ? (x > 0 ? "오른쪽" : "왼쪽") : (y > 0 ? "아래" : "위")
         hint = "카메라를 " + direction + "으로 움직여 원에 맞추세요."
     }
 
@@ -508,23 +512,11 @@ struct CoachingOverlay: View {
                 .accessibilityHidden(true)
             }
             if enabled, let (origin, target) = guide(in: geometry.size) {
-                let dx = target.x - origin.x
-                let dy = target.y - origin.y
-                let length = max(0, hypot(dx, dy) - 18)
                 ZStack(alignment: .topLeading) {
                     Circle().stroke(style: StrokeStyle(lineWidth: 2.5, dash: [5, 4]))
                         .frame(width: 34, height: 34).position(target)
-                    Path { path in
-                        path.move(to: .zero)
-                        path.addLine(to: CGPoint(x: length, y: 0))
-                        for y in [-6.0, 6.0] {
-                            path.move(to: CGPoint(x: length, y: 0))
-                            path.addLine(to: CGPoint(x: length - 8, y: y))
-                        }
-                    }
-                    .stroke(style: StrokeStyle(lineWidth: 3, lineCap: .round))
-                    .rotationEffect(.radians(atan2(dy, dx)), anchor: .topLeading)
-                    .offset(x: origin.x, y: origin.y)
+                    GuideArrow(origin: origin, target: target)
+                        .stroke(style: StrokeStyle(lineWidth: 3, lineCap: .round))
                 }
                 .foregroundStyle(.yellow).shadow(color: .black, radius: 2)
                 .allowsHitTesting(false)
@@ -618,6 +610,7 @@ struct CoachingOverlay: View {
         clear()
         guideOrigin = point
         trackedAnchor = point
+        motion = GuideMotion(seed: point)
         analysisSize = size
         if let subject {
             automatic = true
@@ -653,22 +646,28 @@ struct CoachingOverlay: View {
             DispatchQueue.main.async {
                 guard ticket == current else { return }
                 hint = advice.message
-                tilt = advice.tilt
+                let roll = motion.level(advice.tilt)
+                withAnimation(.linear(duration: 0.1)) { tilt = roll }
                 trackingActive = advice.tracking
                 if let layer = camera.previewLayer {
-                    let anchor = layer.layerPointConverted(fromCaptureDevicePoint: advice.anchor)
+                    let measured = layer.layerPointConverted(fromCaptureDevicePoint: advice.anchor)
+                    let anchor = motion.follow(measured, at: ProcessInfo.processInfo.systemUptime)
+                    let previous = trackedAnchor ?? anchor
+                    let duration = hypot(previous.x-anchor.x, previous.y-anchor.y) > 35 ? 0.055 : 0.1
                     if automatic {
-                        if !advice.tracking || !layer.bounds.contains(anchor) {
+                        if !advice.tracking || !layer.bounds.contains(measured) {
                             search(size)
                         } else {
-                            place(anchor)
+                            withAnimation(.linear(duration: duration)) { place(anchor) }
                         }
                         return
                     }
-                    trackedAnchor = anchor
-                    guideOrigin = anchor
+                    withAnimation(.linear(duration: duration)) {
+                        trackedAnchor = anchor
+                        guideOrigin = anchor
+                    }
                     let normalized = CGPoint(x: anchor.x / size.width, y: anchor.y / size.height)
-                    let composition = Astra.decide(CoachingMeter.scene(point: normalized, stable: 3))
+                    let composition = Astra.decide(CoachingMeter.scene(point: motion.framingPoint(normalized), stable: 3))
                     if advice.target != nil || advice.message.isEmpty {
                         guideTarget = composition.target.flatMap { target in
                             guard let x = target.x, let y = target.y else { return nil }
@@ -690,9 +689,37 @@ struct CoachingOverlay: View {
     }
 }
 
-private struct CompositionLines: View {
+// Interpolate the starting point instead of rotating across the ±π discontinuity.
+private struct GuideArrow: Shape {
+    var origin: CGPoint
+    let target: CGPoint
+    var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { .init(origin.x, origin.y) }
+        set { origin = CGPoint(x: newValue.first, y: newValue.second) }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        let dx = target.x-origin.x, dy = target.y-origin.y
+        let length = hypot(dx,dy)-18
+        guard length > 0 else { return Path() }
+        var path = Path()
+        path.move(to: .zero)
+        path.addLine(to: CGPoint(x: length,y: 0))
+        for y in [-6.0,6.0] {
+            path.move(to: CGPoint(x: length,y: 0))
+            path.addLine(to: CGPoint(x: max(0,length-8),y: y))
+        }
+        return path.applying(CGAffineTransform(translationX: origin.x,y: origin.y).rotated(by: atan2(dy,dx)))
+    }
+}
+
+private struct CompositionLines: View, Animatable {
     let option: Framing
-    let anchor: CGPoint
+    var anchor: CGPoint
+    var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { .init(anchor.x, anchor.y) }
+        set { anchor = CGPoint(x: newValue.first, y: newValue.second) }
+    }
     let extent: CGSize
     let outline: [CGPoint]
     let aligned: Bool
