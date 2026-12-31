@@ -14,7 +14,7 @@ struct CoachingAdvice {
     var tilt: Double? = nil
 }
 
-final class CoachingMeter: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
+final class CoachingMeter: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, AVCaptureDepthDataOutputDelegate {
     private let output = AVCaptureVideoDataOutput()
     private let motion = CMMotionManager()
     private let queue = DispatchQueue(label: "nowgether.meter", qos: .utility)
@@ -28,12 +28,47 @@ final class CoachingMeter: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     private var tracking = false
     private var lastPublishedAt = 0.0
 
-    private var preview: ((CVPixelBuffer) -> Void)?
+    private var preview: ((CVPixelBuffer, DepthGrid?) -> Void)?
+    private var depthOutput: AVCaptureDepthDataOutput?
+    private var latestDepth: (CMTime, DepthGrid)?
+    private var currentDepth: AVCaptureDepthDataOutput?
+
+    // Called on the session queue inside begin/commitConfiguration.
+    func configureDepth(_ session: AVCaptureSession, enabled: Bool) {
+        if let old = depthOutput {
+            old.setDelegate(nil, callbackQueue: nil)
+            session.removeOutput(old)
+            depthOutput = nil
+        }
+        if enabled {
+            let depth = AVCaptureDepthDataOutput()
+            if session.canAddOutput(depth) {
+                session.addOutput(depth)
+                depth.isFilteringEnabled = true
+                depth.alwaysDiscardsLateDepthData = true
+                depth.setDelegate(self, callbackQueue: queue)
+                depthOutput = depth
+            }
+        }
+        queue.async { [self, depthOutput] in
+            currentDepth = depthOutput
+            latestDepth = nil
+        }
+    }
+
+    func depthDataOutput(_ output: AVCaptureDepthDataOutput, didOutput depthData: AVDepthData,
+                         timestamp: CMTime, connection: AVCaptureConnection) {
+        guard currentDepth === output, preview != nil else { return }
+        let map = depthData.converting(toDepthDataType: kCVPixelFormatType_DisparityFloat32).depthDataMap
+        if let grid = DepthGrid(map, limit: 128) { latestDepth = (timestamp,grid) }
+    }
+
     private var lastPreviewTime = 0.0
 
-    func setPreview(_ handler: ((CVPixelBuffer) -> Void)?) {
+    func setPreview(_ handler: ((CVPixelBuffer, DepthGrid?) -> Void)?) {
         queue.async { [self] in
             preview = handler
+            if handler == nil { latestDepth = nil }
             lastPreviewTime = 0
         }
     }
@@ -212,7 +247,9 @@ final class CoachingMeter: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
             let time = ProcessInfo.processInfo.systemUptime
             if time - lastPreviewTime >= 1.0 / 24 {
                 lastPreviewTime = time
-                preview(pixels)
+                let stamp = CMSampleBufferGetPresentationTimeStamp(buffer)
+                let depth = latestDepth.flatMap { abs(CMTimeSubtract(stamp, $0.0).seconds) <= 0.08 ? $0.1 : nil }
+                preview(pixels, depth)
             }
         }
         guard let sample, let lens,
