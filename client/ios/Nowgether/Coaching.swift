@@ -331,9 +331,9 @@ struct CoachingOverlay: View {
         switch lesson {
         case .frame:
             if !hint.isEmpty { return hint }
-            if camera.focusPoint != nil { return "이 장면은 구도 이동을 권하지 않아요." }
+            if pinned != nil { return "선택한 지점을 기준으로 구도를 잡아요." }
             if camera.zoomFactor > 1 { return "확대한 화면에서 피사체를 탭하면 구도를 살펴봐요." }
-            return "피사체를 탭하면 구도와 밝기를 살펴봐요."
+            return "피사체를 탭해 구도를 다시 잡으세요."
         case .iso:
             if hint.hasPrefix("감도") { return hint }
             return "ISO를 낮추면 노이즈가 줄고, 어두우면 셔터가 느려질 수 있어요."
@@ -363,6 +363,7 @@ struct CoachingOverlay: View {
     @State private var guideTarget: CGPoint?
     @State private var trackedAnchor: CGPoint?
     @State private var trackingActive = false
+    @State private var pinned: CGPoint?
     @State private var ticket = UUID()
     @State private var options = [Framing]()
     @State private var choice = 0
@@ -406,11 +407,7 @@ struct CoachingOverlay: View {
             hint = "구도 위치 일치 ✓"
             return
         }
-        let dx = p.x - option.target.x, dy = p.y - option.target.y
-        let x = rotation.degrees == 0 ? dx : (rotation.degrees > 0 ? dy : -dy)
-        let y = rotation.degrees == 0 ? dy : (rotation.degrees > 0 ? -dx : dx)
-        let direction = motion.useHorizontal(x: x,y: y) ? (x > 0 ? "오른쪽" : "왼쪽") : (y > 0 ? "아래" : "위")
-        hint = "카메라를 " + direction + "으로 움직여 원에 맞추세요."
+        hint = "화살표를 따라 피사체를 원에 맞추세요."
     }
 
     private func search(_ size: CGSize) {
@@ -419,6 +416,12 @@ struct CoachingOverlay: View {
         #if targetEnvironment(simulator)
         if ProcessInfo.processInfo.arguments.contains("-noCoachAnalysis") { return }
         #endif
+        let tap = pinned
+        if let tap {
+            guideOrigin = tap
+            trackedAnchor = tap
+            analysisSize = size
+        }
         let current = ticket
         #if DEBUG
         let started = ProcessInfo.processInfo.systemUptime
@@ -461,8 +464,24 @@ struct CoachingOverlay: View {
                 }
                 let boxes = regions.compactMap { convert($0.0) }
                 let unit = CGRect(x: 0, y: 0, width: 1, height: 1)
-                guard let subject = SubjectFinder.primary(boxes, salient: scene.salient.flatMap(convert)),
-                      let index = boxes.firstIndex(where: { $0.intersection(unit) == subject }) else { return }
+                guard boxes.count == regions.count else { return }
+                let index: Int
+                let subject: CGRect
+                if let tap {
+                    let location = sensor(tap.x/size.width, tap.y/size.height)
+                    guard let hit = FrameAnalysis.hit(location, in: regions),
+                          let visible = SubjectFinder.primary([boxes[hit]]) else {
+                        update(point: tap, size: size)
+                        return
+                    }
+                    index = hit
+                    subject = visible
+                } else {
+                    guard let primary = SubjectFinder.primary(boxes, salient: scene.salient.flatMap(convert)),
+                          let match = boxes.firstIndex(where: { $0.intersection(unit) == primary }) else { return }
+                    index = match
+                    subject = primary
+                }
                 let (raw, contour) = regions[index]
                 let offsets = contour.compactMap { v -> CGPoint? in
                     let dot = CGRect(x: raw.minX + v.x * raw.width, y: raw.minY + v.y * raw.height,
@@ -579,13 +598,17 @@ struct CoachingOverlay: View {
             .onAppear { search(geometry.size) }
             .onChange(of: lesson) { _ in search(geometry.size) }
             .onChange(of: selected) { control in if control != nil { page = .frame } }
-            .onChange(of: camera.focusPoint) { point in
-                if let point { update(point: point, size: geometry.size) }
+            .onChange(of: camera.focusRevision) { _ in
+                guard enabled, let point = camera.focusPoint else { return }
+                let alreadyFraming = lesson == .frame
+                pinned = point
+                page = .frame
+                selected = nil
+                if alreadyFraming { search(geometry.size) }
             }
-            .onChange(of: enabled) { _ in search(geometry.size) }
-            .onChange(of: camera.orientation) { _ in search(geometry.size) }
-            .onChange(of: camera.zoomFactor) { _ in search(geometry.size) }
-            .onChange(of: exposure) { _ in search(geometry.size) }
+            .onChange(of: enabled) { _ in pinned = nil; search(geometry.size) }
+            .onChange(of: camera.orientation) { _ in pinned = nil; search(geometry.size) }
+            .onChange(of: camera.zoomFactor) { _ in pinned = nil; search(geometry.size) }
             .onDisappear { clear() }
         }
     }
@@ -633,9 +656,9 @@ struct CoachingOverlay: View {
         #endif
         if automatic { trackingActive = true; return }
         let decision = Astra.decide(CoachingMeter.scene(point: normalized, stable: 3))
-        hint = decision.shortMessage
         if decision.action == .frameThirds, let x = decision.target?.x, let y = decision.target?.y {
             guideTarget = CGPoint(x: x, y: y)
+            hint = "화살표를 따라 피사체를 원에 맞추세요."
         }
         #else
         guard let layer = camera.previewLayer, let limits = camera.exposureCapabilities,
@@ -646,7 +669,6 @@ struct CoachingOverlay: View {
                               biasLocked: exposure.bias != nil) { advice in
             DispatchQueue.main.async {
                 guard ticket == current else { return }
-                hint = advice.message
                 let roll = motion.level(advice.tilt)
                 withAnimation(.linear(duration: 0.1)) { tilt = roll }
                 trackingActive = advice.tracking
@@ -657,7 +679,14 @@ struct CoachingOverlay: View {
                     let duration = hypot(previous.x-anchor.x, previous.y-anchor.y) > 35 ? 0.055 : 0.1
                     if automatic {
                         if !advice.tracking || !layer.bounds.contains(measured) {
-                            search(size)
+                            if pinned != nil {
+                                let last = trackedAnchor
+                                clear()
+                                trackedAnchor = last
+                                hint = "피사체를 다시 탭해 주세요."
+                            } else {
+                                search(size)
+                            }
                         } else {
                             withAnimation(.linear(duration: duration)) { place(anchor) }
                         }
@@ -669,15 +698,11 @@ struct CoachingOverlay: View {
                     }
                     let normalized = CGPoint(x: anchor.x / size.width, y: anchor.y / size.height)
                     let composition = Astra.decide(CoachingMeter.scene(point: motion.framingPoint(normalized), stable: 3))
-                    if advice.target != nil || advice.message.isEmpty {
-                        guideTarget = composition.target.flatMap { target in
-                            guard let x = target.x, let y = target.y else { return nil }
-                            return CGPoint(x: x, y: y)
-                        }
-                        hint = composition.shortMessage
-                    } else {
-                        guideTarget = nil
+                    guideTarget = composition.target.flatMap { target in
+                        guard let x = target.x, let y = target.y else { return nil }
+                        return CGPoint(x: x, y: y)
                     }
+                    hint = guideTarget == nil ? "" : "화살표를 따라 피사체를 원에 맞추세요."
                 } else {
                     trackedAnchor = point
                     guideOrigin = point
