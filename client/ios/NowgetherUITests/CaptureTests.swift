@@ -20,6 +20,23 @@ final class CaptureTests: XCTestCase {
     }
 
     #if targetEnvironment(simulator)
+    func testCompositionIndicators() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-guideFixture"]
+        app.launch()
+        openCameraIfNeeded(app)
+        let toggle = app.buttons["coach-toggle"]
+        if toggle.value as? String == "꺼짐" { toggle.tap() }
+        let guide = app.staticTexts["composition-status"]
+        XCTAssertTrue(guide.waitForExistence(timeout: 6))
+        XCTAssertTrue(guide.label.contains("위치 일치"))
+        XCTAssertTrue(guide.label.contains("8°"))
+        XCTAssertTrue(guide.label.contains("2.0×"))
+        XCTAssertFalse(app.descendants(matching: .any)["coach-target"].exists)
+        toggle.tap()
+        XCTAssertFalse(guide.exists)
+    }
+
     func testAutomaticComposition() throws {
         let app = XCUIApplication()
         app.launch()

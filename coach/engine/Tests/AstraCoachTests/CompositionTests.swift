@@ -3,6 +3,25 @@ import XCTest
 @testable import AstraCoach
 
 final class CompositionTests: XCTestCase {
+    func testGuide() throws {
+        XCTAssertNil(Guide.tilt(x: 0, y: 0))
+        XCTAssertEqual(Guide.tilt(x: 1, y: 0), 0)
+        XCTAssertEqual(Guide.scale(0.1), 2)
+        XCTAssertEqual(Guide.scale(0.4), 1)
+        XCTAssertLessThan(Guide.scale(0.8), 1)
+        let ctx = try XCTUnwrap(CGContext(data: nil, width: 64, height: 64, bitsPerComponent: 8,
+            bytesPerRow: 64, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0))
+        let box = CGRect(x: 0, y: 0, width: 1, height: 1)
+        XCTAssertTrue(Guide.outline(try XCTUnwrap(ctx.makeImage()), box: box).isEmpty)
+        ctx.setFillColor(gray: 1, alpha: 1)
+        ctx.move(to: CGPoint(x: 32, y: 64))
+        ctx.addLine(to: CGPoint(x: 4, y: 0))
+        ctx.addLine(to: CGPoint(x: 60, y: 0))
+        ctx.fillPath()
+        XCTAssertTrue(Guide.tapered(Guide.outline(try XCTUnwrap(ctx.makeImage()), box: box)))
+        XCTAssertEqual(Framing.recommend(box, tapered: true).first?.name, "원뿔")
+    }
+
     func testLargeSubjectAndClipping() {
         XCTAssertEqual(Framing.recommend(CGRect(x: 0.1, y: 0.1, width: 0.8, height: 0.8)).map(\.name), ["중앙"])
         XCTAssertNil(SubjectFinder.primary([CGRect(x: -0.4, y: 0, width: 0.5, height: 0.5)]))
