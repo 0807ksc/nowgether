@@ -875,8 +875,28 @@ struct FocusPreview: View {
     @Binding var exposure: ExposureSettings
     let coachingBrightness: Bool
     let dialOpen: Bool
+    private struct BrightnessAnchor: Equatable {
+        let point: CGPoint?
+        let angle: Angle
+    }
     @State private var sunPoint: CGPoint?
     @GestureState private var pinchScale: CGFloat?
+
+    private func brightnessPosition(_ point: CGPoint?, size: CGSize) -> CGPoint {
+        let w = size.width, h = size.height
+        if controlAngle == .zero {
+            guard let point else { return CGPoint(x: w - 34, y: h / 2) }
+            return CGPoint(x: point.x + (point.x > w - 76 ? -54 : 54),
+                           y: max(72, min(h - 72, point.y)))
+        }
+        // Screen-right follows the phone's long axis. Keep the track below the coach.
+        let right: CGFloat = controlAngle.degrees > 0 ? 1 : -1
+        let anchor = point ?? CGPoint(x: w / 2, y: right > 0 ? h - 88 : 88)
+        let preferred = anchor.y + right * 54
+        let y = (22...(h - 22)).contains(preferred) ? preferred : anchor.y - right * 54
+        let x = max(right > 0 ? 72 : 148, min(w - (right > 0 ? 148 : 72), anchor.x))
+        return CGPoint(x: x, y: y)
+    }
 
     private var previewScale: CGFloat {
         #if targetEnvironment(simulator)
@@ -938,16 +958,17 @@ struct FocusPreview: View {
             .onChange(of: camera.focusPoint) { point in
                 if let point { sunPoint = point }
             }
-            .task(id: sunPoint) {
+            .task(id: BrightnessAnchor(point: sunPoint, angle: controlAngle)) {
+                guard sunPoint != nil else { return }
                 try? await Task.sleep(for: .seconds(5))
                 if !Task.isCancelled { sunPoint = nil }
             }
             .overlay {
                 if let limits = camera.exposureCapabilities, limits.biasEV != nil,
-                   let point = sunPoint ?? (coachingBrightness ? CGPoint(x: geometry.size.width - 88, y: geometry.size.height / 2) : nil) {
+                   sunPoint != nil || coachingBrightness {
                     FocusBrightness(ev: $exposure.bias, pinching: pinchScale != nil, values: ExposureControl.bias.values(in: limits))
-                        .position(x: point.x + (point.x > geometry.size.width - 76 ? -54 : 54),
-                                  y: max(72, min(geometry.size.height - 72, point.y)))
+                        .id(controlAngle.degrees)
+                        .position(brightnessPosition(sunPoint, size: geometry.size))
                         .disabled(camera.busy)
                 }
             }
@@ -955,7 +976,6 @@ struct FocusPreview: View {
             .simultaneousGesture(
                 MagnificationGesture().updating($pinchScale) { scale, value, _ in value = scale }
             )
-            .onChange(of: camera.orientation) { _ in sunPoint = nil }
             .onChange(of: pinchScale) { camera.updatePinch($0) }
             .overlay(alignment: .bottom) {
                 if !dialOpen {
@@ -1444,6 +1464,9 @@ private struct ModeSelector: View {
 }
 
 private struct FocusBrightness: View {
+    @Environment(\.controlAngle) private var angle
+    private var horizontal: Bool { angle != .zero }
+    private var sign: CGFloat { angle.degrees > 0 ? 1 : -1 }
     @Binding var ev: Double?
     let pinching: Bool
     let values: [Double]
@@ -1454,16 +1477,18 @@ private struct FocusBrightness: View {
     }
     var body: some View {
         ZStack {
-            Rectangle().frame(width: 1, height: 120).opacity(0.65)
+            Rectangle().frame(width: horizontal ? 120 : 1, height: horizontal ? 1 : 120).opacity(0.65)
             Image(systemName: "sun.max.fill").font(.title3)
-                .shadow(radius: 2).offset(y: -20 * (ev ?? 0))
+                .shadow(radius: 2)
+                .offset(x: horizontal ? sign * 20 * CGFloat(ev ?? 0) : 0, y: horizontal ? 0 : -20 * CGFloat(ev ?? 0))
         }
-        .foregroundStyle(.yellow).frame(width: 44, height: 144)
+        .foregroundStyle(.yellow).frame(width: horizontal ? 144 : 44, height: horizontal ? 44 : 144)
         .contentShape(Rectangle())
         .gesture(DragGesture(minimumDistance: 2).onChanged { drag in
             guard !pinching else { return }
             if origin == nil { origin = ev ?? 0 }
-            set((origin ?? 0) - drag.translation.height / 40)
+            let upward = horizontal ? sign * drag.translation.width : -drag.translation.height
+            set((origin ?? 0) + Double(upward) / 40)
         }.onEnded { _ in origin = nil })
         .onTapGesture(count: 2) { ev = nil }
         .accessibilityElement().accessibilityLabel("밝기")

@@ -462,6 +462,38 @@ extension CaptureTests {
         XCTAssertTrue(app.buttons["exposure-aperture"].label.contains("ƒ4.0"))
     }
 
+    func testFocusBrightnessFollowsRotation() throws {
+        let device = XCUIDevice.shared
+        defer { device.orientation = .portrait }
+        let app = XCUIApplication()
+        app.launchArguments = ["-authorizedCameraLaunch"]
+        app.launch()
+        let preview = app.otherElements["focus-preview"]
+        let sun = app.descendants(matching: .any)["focus-brightness"]
+        XCTAssertTrue(preview.waitForExistence(timeout: 5))
+        for direction in [UIDeviceOrientation.landscapeLeft, .landscapeRight] {
+            device.orientation = .portrait
+            preview.tap()
+            XCTAssertTrue(sun.waitForExistence(timeout: 2))
+            XCTAssertGreaterThan(sun.frame.height, sun.frame.width)
+            device.orientation = direction
+            let horizontal = NSPredicate { _, _ in sun.exists && sun.frame.width > sun.frame.height }
+            XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: horizontal, object: app)], timeout: 3), .completed)
+            let sign: CGFloat = direction == .landscapeLeft ? 1 : -1
+            XCTAssertGreaterThan(sign * (sun.frame.midY - preview.frame.midY), 0)
+            func drag(_ offset: CGFloat) {
+                let start = sun.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                start.press(forDuration: 0.06, thenDragTo: start.withOffset(CGVector(dx: sign * offset, dy: 0)))
+            }
+            drag(36)
+            XCTAssertGreaterThan(try XCTUnwrap(Double(sun.value as? String ?? "")), 0)
+            drag(-60)
+            XCTAssertLessThan(try XCTUnwrap(Double(sun.value as? String ?? "")), 0)
+            sun.doubleTap()
+            XCTAssertEqual(sun.value as? String, "+0.0")
+        }
+    }
+
     func testAuthorizedLaunchOpensCamera() {
         let app = XCUIApplication()
         app.launchArguments = ["-authorizedCameraLaunch"]
