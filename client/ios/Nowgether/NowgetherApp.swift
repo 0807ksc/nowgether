@@ -153,6 +153,8 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
     // Session queue only. Virtual cameras support automatic switching but not custom exposure.
     private var automaticInput: AVCaptureDeviceInput?
     private var manualInput: AVCaptureDeviceInput?
+    private var depthInput: AVCaptureDeviceInput?
+    private var checkedDepthInput = false
     private var appliedZoom: CGFloat = 1
     private var pinchStartZoom: CGFloat?
 
@@ -429,9 +431,28 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
 
     private func prepareInput(for settings: ExposureSettings) -> Bool {
         guard let active = session.inputs.first as? AVCaptureDeviceInput,
-              let target = settings.needsCustomExposure ? (manualInput ?? automaticInput) : automaticInput
+              let standard = settings.needsCustomExposure ? (manualInput ?? automaticInput) : automaticInput
         else { return false }
         let needsDepth = (settings.virtualAperture ?? 16) < 16
+        var target = standard
+        // Triple cameras may advertise no depth formats despite supporting seamless zoom.
+        if needsDepth && !settings.needsCustomExposure && standard.device.activeFormat.supportedDepthDataFormats.isEmpty {
+            if !checkedDepthInput {
+                checkedDepthInput = true
+                for kind: AVCaptureDevice.DeviceType in [.builtInDualWideCamera, .builtInLiDARDepthCamera, .builtInDualCamera] {
+                    guard let lens = AVCaptureDevice.default(kind, for: .video, position: .back),
+                          !lens.activeFormat.supportedDepthDataFormats.isEmpty,
+                          let input = try? AVCaptureDeviceInput(device: lens) else { continue }
+                    depthInput = input
+                    break
+                }
+            }
+            if let depthInput {
+                let factor = appliedZoom * wideReference(depthInput.device)
+                if factor >= depthInput.device.minAvailableVideoZoomFactor &&
+                    factor <= depthInput.device.maxAvailableVideoZoomFactor { target = depthInput }
+            }
+        }
         if active === target && depthRequested == needsDepth { return true }
         guard pending == nil, waitingForExposure == nil else { return false }
         session.beginConfiguration()
