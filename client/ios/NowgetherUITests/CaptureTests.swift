@@ -37,6 +37,38 @@ final class CaptureTests: XCTestCase {
         XCTAssertFalse(guide.exists)
     }
 
+    func testRetapReframesSubject() throws {
+        let app = XCUIApplication()
+        app.launch()
+        openCameraIfNeeded(app)
+        let toggle = app.buttons["coach-toggle"]
+        if toggle.value as? String == "꺼짐" { toggle.tap() }
+        let preview = app.otherElements["focus-preview"]
+        let stage = app.staticTexts["coach-stage"]
+        let anchor = app.descendants(matching: .any)["coach-subject-anchor"]
+        XCTAssertTrue(anchor.waitForExistence(timeout: 6))
+        let frame = preview.frame
+        let marker = app.descendants(matching: .any)["focus-marker"]
+        preview.coordinate(withNormalizedOffset: CGVector(dx: 0.75,dy: 0.22)).tap()
+        XCTAssertTrue(marker.waitForExistence(timeout: 2))
+        XCTAssertTrue(marker.waitForNonExistence(timeout: 4))
+        XCTAssertGreaterThan(anchor.frame.midX,frame.midX)
+        app.buttons["coach-next"].tap()
+        XCTAssertTrue(stage.label.contains("감도"))
+        let cake = preview.coordinate(withNormalizedOffset: CGVector(dx: 0.31,dy: 0.43))
+        cake.tap()
+        XCTAssertTrue(marker.waitForExistence(timeout: 2))
+        XCTAssertEqual(marker.frame.midX,cake.screenPoint.x,accuracy: 4)
+        XCTAssertTrue(marker.waitForNonExistence(timeout: 4))
+        XCTAssertTrue(stage.label.hasPrefix("구도 ·"), stage.label)
+        XCTAssertEqual(anchor.frame.midX,frame.minX+frame.width*0.31,accuracy: 32)
+        let title = stage.label
+        cake.tap()
+        XCTAssertTrue(marker.waitForExistence(timeout: 2))
+        XCTAssertTrue(marker.waitForNonExistence(timeout: 4))
+        XCTAssertEqual(stage.label,title)
+    }
+
     func testAutomaticComposition() throws {
         let app = XCUIApplication()
         app.launch()

@@ -30,6 +30,23 @@ public struct FrameAnalysis {
         luma = grid
     }
 
+    /// Prefer the smallest silhouette under the finger, never a more salient neighbour.
+    public static func hit(_ point: CGPoint, in regions: [(CGRect, [CGPoint])]) -> Int? {
+        regions.indices.filter { index in
+            let (box, points) = regions[index]
+            guard !box.isEmpty, box.contains(point) else { return false }
+            guard points.count >= 3 else { return true }
+            let local = CGPoint(x: (point.x-box.minX)/box.width, y: (point.y-box.minY)/box.height)
+            let path = CGMutablePath()
+            path.addLines(between: points)
+            path.closeSubpath()
+            return path.contains(local)
+        }.min { a,b in
+            let x = regions[a].0, y = regions[b].0
+            return x.width*x.height < y.width*y.height
+        }
+    }
+
     // Trace each label separately. Keep the largest closed outer loop, not holes or stray islands.
     static func trace(_ buffer: CVPixelBuffer) -> [(CGRect, [CGPoint])] {
         guard CVPixelBufferGetPixelFormatType(buffer) == kCVPixelFormatType_OneComponent8,

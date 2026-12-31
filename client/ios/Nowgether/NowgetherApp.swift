@@ -175,6 +175,7 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
     }
 
     weak var previewLayer: AVCaptureVideoPreviewLayer?
+    @Published private(set) var focusRevision = 0
     @Published private(set) var focusPoint: CGPoint?
     @Published private(set) var focusUnavailable = false
     private var focusRequest = 0
@@ -206,10 +207,11 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
                     sensorCenter = sensor
                 }
                 focusPoint = applied ? point : nil
+                if applied { focusRevision += 1 }
                 focusUnavailable = !applied
                 let restore = DispatchWorkItem { [weak self] in
                     guard let self, request == self.focusRequest else { return }
-                    self.clearFocus()
+                    self.clearFocus(returningTo: sensor)
                 }
                 restoreFocus = restore
                 DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: restore)
@@ -237,7 +239,7 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
         #endif
     }
 
-    private func clearFocus() {
+    private func clearFocus(returningTo point: CGPoint = CGPoint(x: 0.5,y: 0.5)) {
         let needsReset = focusPoint != nil || focusPending
         focusPending = false
         focusRequest += 1
@@ -247,7 +249,7 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
         focusUnavailable = false
         if needsReset {
             queue.async { [self] in
-                _ = applyFocus(CGPoint(x: 0.5, y: 0.5), restoring: true)
+                _ = applyFocus(point, restoring: true)
             }
         }
     }

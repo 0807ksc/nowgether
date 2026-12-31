@@ -3,6 +3,19 @@ import XCTest
 @testable import AstraCoach
 
 final class CompositionTests: XCTestCase {
+    func testRetapSelectsOnlyTheHitSubject() {
+        let triangle = [CGPoint(x: 0,y: 1),CGPoint(x: 0.5,y: 0),CGPoint(x: 1,y: 1)]
+        let regions: [(CGRect,[CGPoint])] = [
+            (CGRect(x: 0,y: 0,width: 0.5,height: 1), triangle),
+            (CGRect(x: 0.6,y: 0,width: 0.4,height: 1), []),
+            (CGRect(x: 0.7,y: 0.4,width: 0.1,height: 0.2), [])]
+        XCTAssertEqual(FrameAnalysis.hit(CGPoint(x: 0.25,y: 0.6), in: regions),0)
+        XCTAssertEqual(FrameAnalysis.hit(CGPoint(x: 0.9,y: 0.5), in: regions),1)
+        XCTAssertEqual(FrameAnalysis.hit(CGPoint(x: 0.75,y: 0.5), in: regions),2)
+        XCTAssertNil(FrameAnalysis.hit(CGPoint(x: 0.05,y: 0.1), in: regions))
+        XCTAssertNil(FrameAnalysis.hit(CGPoint(x: 0.55,y: 0.4), in: regions))
+    }
+
     func testSceneStructure() {
         var grid = [Int](repeating: 40, count: 1024)
         XCTAssertNil(FrameAnalysis.pattern(grid))
