@@ -1,3 +1,4 @@
+import Photos
 import SwiftUI
 import AVFoundation
 import ImageIO
@@ -1096,6 +1097,30 @@ struct CameraScreen: View {
     @State private var entered = false
     @State private var album = false
     @State private var deletion: Shot?
+    @State private var exporting: UUID?
+    @State private var exportMessage: String?
+
+    @MainActor private func exportPhoto(_ shot: Shot) async {
+        guard exporting == nil else { return }
+        exporting = shot.id
+        defer { exporting = nil }
+        let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
+        guard status == .authorized || status == .limited else {
+            exportMessage = "사진 추가 권한이 필요해요. 설정에서 Nowgether의 사진 접근을 허용해 주세요."
+            return
+        }
+        let file = shot.file
+        do {
+            try await PHPhotoLibrary.shared().performChanges {
+                let request = PHAssetCreationRequest.forAsset()
+                request.creationDate = shot.date
+                request.addResource(with: .photo, fileURL: file, options: nil)
+            }
+            exportMessage = "사진 앱에 저장했어요."
+        } catch {
+            exportMessage = "사진을 저장하지 못했어요. 저장 공간과 사진 접근 권한을 확인해 주세요."
+        }
+    }
 
     #if DEBUG && targetEnvironment(simulator)
     private func simulate(_ name: Notification.Name) {
@@ -1313,13 +1338,30 @@ struct CameraScreen: View {
                                     }
                                 }
                                 Spacer()
+                                Button {
+                                    Task { await exportPhoto(shot) }
+                                } label: {
+                                    Label(exporting == shot.id ? "저장 중" : "사진에 저장", systemImage: "square.and.arrow.down")
+                                        .font(.subheadline).fixedSize()
+                                }
+                                .accessibilityIdentifier("export-photo")
+                                .disabled(exporting != nil)
                                 Button("삭제", role: .destructive) { deletion = shot }
+                                    .disabled(exporting != nil)
                             }
+                            .buttonStyle(.borderless)
+
                         }
                     }
                 }
                 .navigationTitle("보관함 · \(camera.shots.count)")
-                .toolbar { Button("닫기") { album = false } }
+                .alert(exportMessage ?? "", isPresented: Binding(
+                    get: { exportMessage != nil },
+                    set: { if !$0 { exportMessage = nil } })) {
+                    Button("확인") { exportMessage = nil }
+                }
+                .interactiveDismissDisabled(exporting != nil)
+                .toolbar { Button("닫기") { album = false }.disabled(exporting != nil) }
                 .alert("이 사진을 삭제할까요?", isPresented: Binding(get: { deletion != nil }, set: { if !$0 { deletion = nil } }), presenting: deletion) { item in
                     Button("삭제", role: .destructive) { camera.remove(item) }
                     Button("취소", role: .cancel) {}

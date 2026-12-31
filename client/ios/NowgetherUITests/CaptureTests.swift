@@ -157,6 +157,33 @@ final class CaptureTests: XCTestCase {
     #endif
 
     #if targetEnvironment(simulator)
+    func testExportPhoto() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launch()
+        openCameraIfNeeded(app)
+        let album = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '보관함 '")).firstMatch
+        let count = try XCTUnwrap(Int(album.label.split(separator: " ").last.map(String.init) ?? ""))
+        app.buttons["촬영"].tap()
+        let saved = app.buttons["보관함 \(count + 1)"]
+        XCTAssertTrue(saved.waitForExistence(timeout: 8))
+        saved.tap()
+        let export = app.buttons["export-photo"].firstMatch
+        XCTAssertTrue(export.waitForExistence(timeout: 5))
+        if !export.isHittable { app.swipeUp() }
+        export.tap()
+        let systemAlert = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
+        if systemAlert.waitForExistence(timeout: 3) {
+            let allow = systemAlert.buttons.matching(NSPredicate(format: "label IN %@", ["Allow", "허용", "OK", "확인"])).firstMatch
+            XCTAssertTrue(allow.exists)
+            allow.tap()
+        }
+        XCTAssertTrue(app.alerts["사진 앱에 저장했어요."].waitForExistence(timeout: 8))
+        app.buttons["확인"].tap()
+        app.buttons["닫기"].tap()
+        XCTAssertTrue(saved.waitForExistence(timeout: 4))
+    }
+
     func testAlbumComparison() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
