@@ -38,6 +38,19 @@ if [[ "$BUNDLE_ID" != 'com.nowgether.app' ]]; then
   exit 1
 fi
 
+for key in NSCameraUsageDescription NSMotionUsageDescription NSPhotoLibraryAddUsageDescription; do
+  description=$(/usr/libexec/PlistBuddy -c "Print :$key" "$APP/Info.plist" 2>/dev/null || true)
+  if [[ ! "$description" =~ [^[:space:]] ]]; then
+    echo "Missing permission description for $key" >&2
+    exit 1
+  fi
+done
+if /usr/libexec/PlistBuddy -c 'Print :NSPhotoLibraryUsageDescription' "$APP/Info.plist" >/dev/null 2>&1; then
+  echo "Unexpected Photos read access declaration" >&2
+  exit 1
+fi
+echo "Camera, motion and add-only Photos descriptions verified"
+
 for resource in Assets.car PrivacyInfo.xcprivacy Settings.bundle/{Root.plist,en.lproj/Root.strings,ko.lproj/Root.strings}; do
   if [[ ! -f "$APP/$resource" ]]; then
     echo "Missing release resource: $resource" >&2
