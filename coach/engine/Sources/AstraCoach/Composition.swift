@@ -6,7 +6,7 @@ public struct Framing: Equatable, Sendable {
     public let name: String
     public let target: CGPoint
 
-    public static func recommend(_ box: CGRect, tapered: Bool = false) -> [Self] {
+    public static func recommend(_ box: CGRect, tapered: Bool = false, structure: String? = nil) -> [Self] {
         guard !box.isEmpty, CGRect(x: 0, y: 0, width: 1, height: 1).contains(box) else { return [] }
         let x = box.midX < 0.5 ? 1.0 / 3 : 2.0 / 3
         let y = box.midY < 0.5 ? 1.0 / 3 : 2.0 / 3
@@ -18,7 +18,11 @@ public struct Framing: Equatable, Sendable {
             ranked.append((Self(name: name, target: CGPoint(x: px, y: py)), weight - distance))
         }
         if tapered { add("원뿔", 0.5, 0.5, large * 0.6 + 0.14) }
-        add("중앙", 0.5, 0.5, large * 0.6)
+        if let structure {
+            add(structure, 0.5, 0.5, large * 0.6 + 0.18)
+        } else {
+            add("중앙", 0.5, 0.5, large * 0.6)
+        }
         add("삼분할", x, y, 0.32 - large * 0.25)
         add("좌우 여백", x, 0.5, 0.16 + (box.height - box.width) * 0.4)
         add("상하 여백", 0.5, y, 0.16 + (box.width - box.height) * 0.4)
@@ -55,11 +59,19 @@ public enum SubjectFinder {
         }
     }
 
-    public static func primary(_ boxes: [CGRect]) -> CGRect? {
+    public static func primary(_ boxes: [CGRect], salient: CGRect? = nil) -> CGRect? {
         let viewport = CGRect(x: 0, y: 0, width: 1, height: 1)
         func score(_ b: CGRect) -> Double {
             let edge = min(b.minX, b.minY, 1 - b.maxX, 1 - b.maxY)
-            return sqrt(b.width * b.height) - 0.32 * hypot(b.midX - 0.5, b.midY - 0.5)
+            var overlap: CGFloat = 0
+            if let salient {
+                let shared = b.intersection(salient)
+                if !shared.isNull {
+                    let area = shared.width * shared.height
+                    overlap = area / (b.width*b.height + salient.width*salient.height - area)
+                }
+            }
+            return 0.32 * overlap + sqrt(b.width * b.height) - 0.32 * hypot(b.midX - 0.5, b.midY - 0.5)
                 - (edge < 0.015 ? 0.22 : 0)
         }
         return boxes.compactMap { b -> CGRect? in

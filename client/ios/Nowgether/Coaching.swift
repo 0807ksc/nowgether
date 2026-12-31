@@ -41,17 +41,17 @@ final class CoachingMeter: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     // Detection never queues a backlog of camera frames. Tracking takes over after acquisition.
     private let detector = DispatchQueue(label: "nowgether.subject", qos: .userInitiated)
     private let context = CIContext(options: [.cacheIntermediates: false])
-    private var detection: (([(CGRect, [CGPoint])]) -> Void)?
+    private var detection: ((FrameAnalysis) -> Void)?
     private var detecting = false
     private var lastDetection = -Double.infinity
 
-    func search(orientation: AVCaptureVideoOrientation, _ handler: @escaping ([(CGRect, [CGPoint])]) -> Void) {
+    func search(orientation: AVCaptureVideoOrientation, _ handler: @escaping (FrameAnalysis) -> Void) {
         queue.async { [self] in
             detection = handler
             #if targetEnvironment(simulator)
             detector.async {
                 guard let image = Camera.sample(for: orientation).cgImage else { return }
-                handler(SubjectFinder.candidates(image).map { ($0, Guide.outline(image, box: $0)) })
+                handler(FrameAnalysis(image))
             }
             #endif
         }
@@ -67,7 +67,7 @@ final class CoachingMeter: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
             let factor = min(1, 384 / max(raw.extent.width, raw.extent.height))
             let small = raw.transformed(by: CGAffineTransform(scaleX: factor, y: factor))
             guard let image = context.createCGImage(small, from: small.extent) else { return }
-            handler(SubjectFinder.candidates(image).map { ($0, Guide.outline(image, box: $0)) })
+            handler(FrameAnalysis(image))
         }
     }
 
@@ -387,7 +387,7 @@ struct CoachingOverlay: View {
         let factor = max(size.width / imageSize.width, size.height / imageSize.height) * camera.zoomFactor
         let w = imageSize.width * factor, h = imageSize.height * factor
         #endif
-        camera.coaching.search(orientation: camera.orientation) { regions in
+        camera.coaching.search(orientation: camera.orientation) { scene in
             DispatchQueue.main.async {
                 guard current == ticket, enabled, lesson == .frame else { return }
                 func convert(_ box: CGRect) -> CGRect? {
@@ -401,9 +401,26 @@ struct CoachingOverlay: View {
                     return CGRect(x: rect.minX / size.width, y: rect.minY / size.height,
                                   width: rect.width / size.width, height: rect.height / size.height)
                 }
+                let regions = scene.regions
+                func sensor(_ u: CGFloat, _ v: CGFloat) -> CGPoint {
+                    let x = u*size.width, y = v*size.height
+                    #if targetEnvironment(simulator)
+                    return CGPoint(x: (x-(size.width-w)/2)/w, y: (y-(size.height-h)/2)/h)
+                    #else
+                    return camera.previewLayer?.captureDevicePointConverted(fromLayerPoint: CGPoint(x: x,y: y)) ?? .zero
+                    #endif
+                }
+                let structure: String?
+                if rotation.degrees > 0 {
+                    structure = scene.structure(origin: sensor(1,0), right: sensor(1,1), bottom: sensor(0,0))
+                } else if rotation.degrees < 0 {
+                    structure = scene.structure(origin: sensor(0,1), right: sensor(0,0), bottom: sensor(1,1))
+                } else {
+                    structure = scene.structure(origin: sensor(0,0), right: sensor(1,0), bottom: sensor(0,1))
+                }
                 let boxes = regions.compactMap { convert($0.0) }
                 let unit = CGRect(x: 0, y: 0, width: 1, height: 1)
-                guard let subject = SubjectFinder.primary(boxes),
+                guard let subject = SubjectFinder.primary(boxes, salient: scene.salient.flatMap(convert)),
                       let index = boxes.firstIndex(where: { $0.intersection(unit) == subject }) else { return }
                 let (raw, contour) = regions[index]
                 let offsets = contour.compactMap { v -> CGPoint? in
@@ -425,7 +442,7 @@ struct CoachingOverlay: View {
                 print("Composition first result ms", Int((ProcessInfo.processInfo.systemUptime - started) * 1000))
                 #endif
                 update(point: CGPoint(x: subject.midX * size.width, y: subject.midY * size.height),
-                       size: size, subject: subject, offsets: offsets)
+                       size: size, subject: subject, offsets: offsets, structure: structure)
             }
         }
     }
@@ -559,7 +576,7 @@ struct CoachingOverlay: View {
         camera.coaching.stop()
     }
 
-    private func update(point: CGPoint?, size: CGSize, subject: CGRect? = nil, offsets: [CGPoint] = []) {
+    private func update(point: CGPoint?, size: CGSize, subject: CGRect? = nil, offsets: [CGPoint] = [], structure: String? = nil) {
         guard enabled, let point, size.width > 0, size.height > 0 else { return }
         clear()
         guideOrigin = point
@@ -575,7 +592,7 @@ struct CoachingOverlay: View {
                 if !landscape { return CGPoint(x: 0.5+x, y: 0.5+y) }
                 return CGPoint(x: 0.5+y, y: rotation.degrees > 0 ? 0.5-x : 0.5+x)
             }
-            options = Framing.recommend(subject, tapered: Guide.tapered(local))
+            options = Framing.recommend(subject, tapered: Guide.tapered(local), structure: structure)
             place(point)
         }
         let normalized = CGPoint(x: point.x / size.width, y: point.y / size.height)
@@ -660,7 +677,19 @@ private struct CompositionLines: View {
                     lines.move(to: a)
                     lines.addLine(to: b)
                 }
-                if option.name == "원뿔" {
+                if option.name == "프레임 속 프레임" {
+                    lines.addRect(CGRect(x: w*0.16, y: h*0.16, width: w*0.68, height: h*0.68))
+                } else if option.name == "좌우 대칭" {
+                    if rotation == .zero {
+                        line(CGPoint(x: w/2,y: 0), CGPoint(x: w/2,y: h))
+                    } else {
+                        line(CGPoint(x: 0,y: h/2), CGPoint(x: w,y: h/2))
+                    }
+                } else if option.name == "소실점" {
+                    for x in [CGFloat.zero,w] {
+                        for y in [CGFloat.zero,h] { line(target, CGPoint(x: x,y: y)) }
+                    }
+                } else if option.name == "원뿔" {
                     let points = [CGPoint(x: 0,y: -side/2), CGPoint(x: side/2,y: side/2),
                                   CGPoint(x: -side/2,y: side/2)]
                     lines.addLines(points.map {
