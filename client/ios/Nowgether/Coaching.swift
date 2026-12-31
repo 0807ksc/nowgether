@@ -497,17 +497,18 @@ struct CoachingOverlay: View {
                                  zoom: camera.zoomFactor, minimum: camera.lensStops.min() ?? 1)
                     .allowsHitTesting(false)
             } else if enabled {
-                Path { path in
+                Canvas { context, size in
+                    var grid = Path()
                     for fraction in [CGFloat(1)/3, CGFloat(2)/3] {
-                        let x = geometry.size.width * fraction
-                        let y = geometry.size.height * fraction
-                        path.move(to: CGPoint(x: x, y: 0))
-                        path.addLine(to: CGPoint(x: x, y: geometry.size.height))
-                        path.move(to: CGPoint(x: 0, y: y))
-                        path.addLine(to: CGPoint(x: geometry.size.width, y: y))
+                        let x = size.width * fraction
+                        let y = size.height * fraction
+                        grid.move(to: CGPoint(x: x, y: 0))
+                        grid.addLine(to: CGPoint(x: x, y: size.height))
+                        grid.move(to: CGPoint(x: 0, y: y))
+                        grid.addLine(to: CGPoint(x: size.width, y: y))
                     }
+                    context.strokeGuide(grid, width: 1)
                 }
-                .stroke(.white.opacity(0.45), lineWidth: 0.7)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
             }
@@ -713,6 +714,18 @@ private struct GuideArrow: Shape {
     }
 }
 
+private enum GuideInk {
+    static let line = Color(red: 0.22, green: 0.89, blue: 1)
+    static let edge = Color.black.opacity(0.62)
+}
+
+private extension GraphicsContext {
+    func strokeGuide(_ path: Path, width: CGFloat) {
+        stroke(path, with: .color(GuideInk.edge), lineWidth: width + 1)
+        stroke(path, with: .color(GuideInk.line), lineWidth: width)
+    }
+}
+
 private struct CompositionLines: View, Animatable {
     let option: Framing
     var anchor: CGPoint
@@ -770,7 +783,7 @@ private struct CompositionLines: View, Animatable {
                         line(CGPoint(x: 0,y: h*f), CGPoint(x: w,y: h*f))
                     }
                 }
-                ctx.stroke(lines, with: .color(.white.opacity(0.65)), lineWidth: 1)
+                ctx.strokeGuide(lines, width: 1.3)
                 if !outline.isEmpty {
                     var shape = Path()
                     shape.addLines(outline.map { CGPoint(x: anchor.x+$0.x, y: anchor.y+$0.y) })
@@ -787,7 +800,8 @@ private struct CompositionLines: View, Animatable {
             }
             if let tilt {
                 ZStack {
-                    Capsule().fill(.white).frame(width: 112,height: 1)
+                    Capsule().fill(GuideInk.edge).frame(width: 113,height: 2.3)
+                    Capsule().fill(GuideInk.line).frame(width: 112,height: 1.3)
                     Capsule().fill(abs(tilt) < 2 ? .mint : .yellow).frame(width: 78,height: 3)
                         .rotationEffect(.degrees(tilt))
                 }
