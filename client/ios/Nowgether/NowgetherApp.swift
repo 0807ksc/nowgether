@@ -1,3 +1,4 @@
+import struct AstraCoach.DepthGrid
 import Photos
 import SwiftUI
 import AVFoundation
@@ -418,13 +419,28 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
         return stops.map { $0 / reference }
     }
 
+    private var depthRequested = false
+
+    private func configureDepth(_ lens: AVCaptureDevice, requested: Bool) {
+        depthRequested = requested
+        coaching.configureDepth(session, enabled: requested && !lens.activeFormat.supportedDepthDataFormats.isEmpty)
+        if output.isDepthDataDeliverySupported { output.isDepthDataDeliveryEnabled = requested }
+    }
+
     private func prepareInput(for settings: ExposureSettings) -> Bool {
         guard let active = session.inputs.first as? AVCaptureDeviceInput,
               let target = settings.needsCustomExposure ? (manualInput ?? automaticInput) : automaticInput
         else { return false }
-        if active === target { return true }
+        let needsDepth = (settings.virtualAperture ?? 16) < 16
+        if active === target && depthRequested == needsDepth { return true }
         guard pending == nil, waitingForExposure == nil else { return false }
         session.beginConfiguration()
+        if active === target {
+            configureDepth(active.device, requested: needsDepth)
+            session.commitConfiguration()
+            return true
+        }
+        if depthRequested { configureDepth(active.device, requested: false) }
         session.removeInput(active)
         guard session.canAddInput(target) else {
             if session.canAddInput(active) { session.addInput(active) }
@@ -432,6 +448,7 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
             return false
         }
         session.addInput(target)
+        configureDepth(target.device, requested: needsDepth)
         session.commitConfiguration()
         pinchStartZoom = nil
         applyZoom(appliedZoom)
@@ -556,6 +573,7 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
         let date: Date
         let zoom: Double?
         let effects: CaptureEffects
+        var depth: DepthGrid?
         var data: Data?
     }
     private var pending: PendingCapture?
@@ -607,6 +625,10 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
             let limits = ExposureCapabilities(device: lens, output: output)
             // Balanced photo fusion can override both ISO and duration in low light.
             if exposure.needsCustomExposure { settings.photoQualityPrioritization = .speed }
+            if depthRequested && output.isDepthDataDeliveryEnabled {
+                settings.isDepthDataDeliveryEnabled = true
+                settings.embedsDepthDataInPhoto = false
+            }
             let id = settings.uniqueID
             waitingForExposure = id
             let applied = configureExposure(exposure, limits) { [weak self] timestamp in
@@ -647,9 +669,13 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
     func photoOutput(_ output: AVCapturePhotoOutput, didFinishProcessingPhoto photo: AVCapturePhoto, error: Error?) {
         let id = photo.resolvedSettings.uniqueID
         let data = error == nil ? photo.fileDataRepresentation() : nil
+        let depth = photo.depthData.flatMap {
+            DepthGrid($0.converting(toDepthDataType: kCVPixelFormatType_DisparityFloat32).depthDataMap, limit: 256)
+        }
         queue.async { [self] in
             guard pending?.id == id else { return }
             pending?.data = data
+            pending?.depth = depth
         }
     }
 
@@ -665,10 +691,20 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
 
     private func finish(_ capture: PendingCapture?) {
         var saved: Shot?
-        if let capture, let data = capture.data, let result = capture.effects.render(data) {
+        if let capture, let data = capture.data, let result = capture.effects.render(data, depth: capture.depth) {
             saved = try? Library.save(result, date: capture.date, zoom: capture.zoom,
                                       virtualAperture: capture.effects.aperture)
         }
+        let missingPlane: Bool
+        #if targetEnvironment(simulator)
+        missingPlane = false
+        #else
+        if let capture, (capture.effects.aperture ?? 16) < 16 {
+            missingPlane = capture.depth?.mask(center: capture.effects.center) == nil
+        } else {
+            missingPlane = false
+        }
+        #endif
         let request = captureExposure
         captureExposure = nil
         DispatchQueue.main.async { [saved] in
@@ -676,6 +712,9 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
                 let result = request.matchesPhoto(iso: saved.iso, seconds: saved.exposureSeconds)
                 let prefix = result == false ? "설정과 다르게 저장됨" : "저장"
                 self.exposureNotice = result == nil ? "저장 완료 · EXIF 확인 불가" : prefix + " · " + saved.exposureLabel
+            }
+            if saved != nil && missingPlane {
+                self.exposureNotice = (self.exposureNotice ?? "저장 완료") + " · 깊이 정보 없음, 흐림 미적용"
             }
             self.busy = false
             #if DEBUG
@@ -758,7 +797,7 @@ struct Preview: UIViewRepresentable {
 }
 
 // Coordinates refer to the encoded image before applying its EXIF orientation.
-// The radial effect is deliberately separate from the lens and its EXIF f-number.
+// Only a valid depth plane can drive synthetic blur. Never overwrite the physical EXIF f-number.
 private struct CaptureEffects: Equatable {
     let aperture: Double?
     let ev: Double
@@ -769,14 +808,17 @@ private struct CaptureEffects: Equatable {
         min(1, max(0, log2(16 / aperture) / log2(16 / 1.8)))
     }
 
-    func render(_ data: Data) -> Data? {
+    func render(_ data: Data, depth: DepthGrid?) -> Data? {
         let strength = aperture.map(Self.strength) ?? 0
         guard strength > 0 || ev != 0 else { return data }
+        #if !targetEnvironment(simulator)
+        if ev == 0 && depth?.mask(center: center) == nil { return data }
+        #endif
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
               let raw = CIImage(data: data, options: [.applyOrientationProperty: false]),
               var metadata = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String: Any] else { return nil }
         let result = NSMutableData()
-        guard let image = filtered(raw),
+        guard let image = filtered(raw, depth: depth, limit: 256),
               let destination = CGImageDestinationCreateWithData(result, "public.jpeg" as CFString, 1, nil)
         else { return nil }
         metadata[kCGImageDestinationLossyCompressionQuality as String] = 0.98
@@ -788,7 +830,7 @@ private struct CaptureEffects: Equatable {
     var active: Bool { ev != 0 || (aperture ?? 16) < 16 }
 
     // Preview and capture operate in the same unrotated sensor coordinate system.
-    func filtered(_ raw: CIImage) -> CGImage? {
+    func filtered(_ raw: CIImage, depth: DepthGrid?, limit: Int) -> CGImage? {
         let strength = aperture.map(Self.strength) ?? 0
         let bounds = raw.extent
         var output = raw
@@ -796,18 +838,17 @@ private struct CaptureEffects: Equatable {
             output = output.applyingFilter("CIExposureAdjust", parameters: [kCIInputEVKey: ev])
         }
         if strength > 0 {
-            let size = min(bounds.width, bounds.height)
-            let focus = CIVector(x: center.x * bounds.width, y: (1 - center.y) * bounds.height)
-            guard let mask = CIFilter(name: "CIRadialGradient", parameters: [
-                "inputCenter": focus, "inputRadius0": size * 0.12, "inputRadius1": size * 0.48,
-                "inputColor0": CIColor.black, "inputColor1": CIColor.white
-            ])?.outputImage else { return nil }
-            let blurred = output.clampedToExtent()
-                .applyingGaussianBlur(sigma: size * 0.016 * strength)
-                .cropped(to: bounds)
-            output = blurred.applyingFilter("CIBlendWithMask", parameters: [
-                kCIInputBackgroundImageKey: output, kCIInputMaskImageKey: mask.cropped(to: bounds)
-            ])
+            #if targetEnvironment(simulator)
+            // Synthetic near table, focus plane and distant wall. No depth hardware in Simulator.
+            let grid = DepthGrid(width: 256, height: 192, limit: limit) { _, row in
+                row < 78 ? 0.12 : (row > 145 ? 1.85 : 1)
+            }
+            #else
+            let grid = depth
+            #endif
+            if let grid {
+                output = grid.blur(output, center: center, radius: min(bounds.width,bounds.height) * 0.016 * strength)
+            }
         }
         let colorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
         return Self.context.createCGImage(output, from: bounds, format: .RGBA8, colorSpace: colorSpace)
@@ -850,10 +891,10 @@ private struct FilteredPreview: View {
             return
         }
         // Render at preview resolution. Discard queued frames after changes or dismissal.
-        func render(_ raw: CIImage, orientation: UIImage.Orientation) {
+        func render(_ raw: CIImage, orientation: UIImage.Orientation, depth: DepthGrid? = nil) {
             let scale = min(1, 1280 / max(raw.extent.width, raw.extent.height))
             let small = raw.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
-            guard let output = next.filtered(small) else { return }
+            guard let output = next.filtered(small, depth: depth, limit: 128) else { return }
             DispatchQueue.main.async {
                 if generation == ticket { frame = UIImage(cgImage: output, scale: 1, orientation: orientation) }
             }
@@ -863,8 +904,8 @@ private struct FilteredPreview: View {
             if let raw = CIImage(image: Camera.sample(for: orientation)) { render(raw, orientation: .up) }
         }
         #else
-        meter.setPreview { pixels in
-            render(CIImage(cvPixelBuffer: pixels), orientation: .right)
+        meter.setPreview { pixels, depth in
+            render(CIImage(cvPixelBuffer: pixels), orientation: .right, depth: depth)
         }
         #endif
     }
