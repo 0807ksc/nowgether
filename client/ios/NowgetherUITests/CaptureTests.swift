@@ -107,7 +107,7 @@ final class CaptureTests: XCTestCase {
         XCTAssertTrue(marker.waitForNonExistence(timeout: 4))
         XCTAssertGreaterThan(anchor.frame.midX,frame.midX)
         app.buttons["coach-next"].tap()
-        XCTAssertTrue(stage.label.contains("감도"))
+        XCTAssertTrue(stage.label.contains("밝기"))
         let cake = preview.coordinate(withNormalizedOffset: CGVector(dx: 0.31,dy: 0.43))
         cake.tap()
         XCTAssertTrue(marker.waitForExistence(timeout: 2))
@@ -190,7 +190,7 @@ final class CaptureTests: XCTestCase {
         XCTAssertFalse(target.exists)
         XCTAssertFalse(next.exists)
         toggle.tap()
-        for title in ["감도", "밝기", "조리개", "셔터", "촬영 준비", "구도"] {
+        for title in ["밝기", "조리개", "셔터", "촬영 준비", "구도"] {
             let visibleStep = XCTAttachment(screenshot: app.screenshot())
             visibleStep.name = "Before " + title
             add(visibleStep)
@@ -198,8 +198,7 @@ final class CaptureTests: XCTestCase {
             next.tap()
             XCTAssertTrue(stage.label.contains(title), "Expected \(title), saw \(stage.label)")
             XCTAssertTrue(app.buttons["촬영"].isEnabled)
-            if title == "감도" { app.buttons["100"].tap() }
-            XCTAssertTrue(app.buttons["exposure-iso"].label.contains("100"))
+            XCTAssertFalse(app.buttons["exposure-iso"].exists)
             if title != "구도" { XCTAssertFalse(target.exists) }
         }
         XCTAssertTrue(subjectAnchor.waitForExistence(timeout: 5))
@@ -214,10 +213,10 @@ final class CaptureTests: XCTestCase {
             openCameraIfNeeded(app)
             let toggle = app.buttons["coach-toggle"]
             if toggle.value as? String == "꺼짐" { toggle.tap() }
-            let iso = app.buttons["exposure-iso"]
-            iso.tap()
-            app.buttons["100"].tap()
-            iso.tap()
+            let locked = app.buttons["exposure-shutter"]
+            locked.tap()
+            app.buttons["1/60"].tap()
+            locked.tap()
             let preview = app.otherElements["focus-preview"]
             let hint = app.staticTexts["coach-hint"]
             preview.tap()
@@ -229,12 +228,12 @@ final class CaptureTests: XCTestCase {
                 preview.tap()
             }
             XCTAssertFalse(hint.exists)
-            XCTAssertTrue(iso.label.contains("100"))
+            XCTAssertTrue(locked.label.contains("1/60"))
             let album = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '보관함 '")).firstMatch
             let count = try XCTUnwrap(Int(album.label.split(separator: " ").last.map(String.init) ?? ""))
             app.buttons["촬영"].tap()
             XCTAssertTrue(app.buttons["보관함 \(count + 1)"].waitForExistence(timeout: 8))
-            XCTAssertTrue(iso.label.contains("100"))
+            XCTAssertTrue(locked.label.contains("1/60"))
             if !unavailable { toggle.tap() }
             app.terminate()
         }
@@ -545,8 +544,7 @@ extension CaptureTests {
         let device = XCUIDevice.shared
         defer { device.orientation = .portrait }
         let app = XCUIApplication()
-        app.launchArguments = ["-authorizedCameraLaunch", "-simulateLensStops", "-wideISO"]
-        app.launchEnvironment["NOW_AUTO_ISO"] = "12800"
+        app.launchArguments = ["-authorizedCameraLaunch", "-simulateLensStops"]
         app.launch()
         let shutter = app.buttons["촬영"]
         let preview = app.otherElements["focus-preview"]
@@ -554,7 +552,7 @@ extension CaptureTests {
         XCTAssertTrue(shutter.waitForExistence(timeout: 8))
         let initial = try XCTUnwrap(Int(album.label.split(separator: " ").last.map(String.init) ?? ""))
         let fixed = [shutter, album, app.buttons["전체 자동"], app.buttons["exposure-aperture"],
-                     app.buttons["exposure-iso"], app.buttons["exposure-shutter"], app.buttons["camera.zoom"]]
+                     app.buttons["exposure-shutter"], app.buttons["camera.zoom"]]
         app.staticTexts["mode-A"].tap()
         app.buttons["exposure-aperture"].tap()
         XCTAssertFalse(app.staticTexts["피사체를 탭해 초점 잡기  ·  두 손가락으로 확대"].exists)
@@ -578,10 +576,9 @@ extension CaptureTests {
             screenshot.name = "Landscape \(i)"
             screenshot.lifetime = .keepAlways
             add(screenshot)
-            for control in ["aperture", "iso", "shutter"] {
+            for control in ["aperture", "shutter"] {
                 XCTAssertTrue(app.buttons["exposure-" + control].isHittable)
             }
-            let iso = app.buttons["exposure-iso"].frame
 
             XCTAssertEqual(app.staticTexts["exposureMode"].label, "A")
             app.buttons["exposure-aperture"].tap()
@@ -590,23 +587,13 @@ extension CaptureTests {
             let scale = app.descendants(matching: .any)["exposure-scale-aperture"].frame
             XCTAssertTrue(i == 0 ? scale.maxX < coaching.frame.minX : scale.minX > coaching.frame.maxX)
             XCTAssertEqual(app.buttons[i == 0 ? "ƒ5.6" : "ƒ4.0"].frame.midX, scale.midX, accuracy: 2)
-            XCTAssertEqual(app.buttons["exposure-iso"].frame.midX, iso.midX, accuracy: 1)
             let dial = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
             dial.name = "Dial \(i)"
             dial.lifetime = .keepAlways
             add(dial)
             app.buttons["ƒ4.0"].tap()
             app.buttons["exposure-aperture"].tap()
-            app.buttons["exposure-iso"].tap()
-            XCTAssertTrue(app.buttons["12800"].waitForExistence(timeout: 4))
-            app.buttons["12800"].tap()
-            XCTAssertTrue(app.buttons["exposure-iso"].label.contains("12800"))
-            let isoShot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-            isoShot.name = "LongISO \(i)"
-            isoShot.lifetime = .keepAlways
-            add(isoShot)
-            app.buttons["자동"].tap()
-            app.buttons["exposure-iso"].tap()
+            XCTAssertFalse(app.buttons["exposure-iso"].exists)
             app.buttons["camera.zoom.2.5×"].tap()
             app.buttons["camera.zoom"].tap()
             preview.coordinate(withNormalizedOffset: CGVector(dx: 0.38, dy: 0.52)).tap()
@@ -672,12 +659,11 @@ extension CaptureTests {
         openCameraIfNeeded(app)
         let mode = app.staticTexts["exposureMode"]
         let preview = app.otherElements["focus-preview"]
-        XCTAssertLessThan(app.buttons["exposure-aperture"].frame.midX, app.buttons["exposure-iso"].frame.midX)
-        XCTAssertLessThan(app.buttons["exposure-iso"].frame.midX, app.buttons["exposure-shutter"].frame.midX)
+        XCTAssertFalse(app.buttons["exposure-iso"].exists)
+        XCTAssertLessThan(app.buttons["exposure-aperture"].frame.midX, app.buttons["exposure-shutter"].frame.midX)
         app.staticTexts["mode-A"].tap()
         XCTAssertEqual(mode.label, "A")
         XCTAssertTrue(app.buttons["exposure-aperture"].label.contains("ƒ5.6"))
-        XCTAssertTrue(app.buttons["exposure-iso"].label.contains("AUTO"))
         XCTAssertTrue(app.buttons["exposure-shutter"].label.contains("AUTO"))
         app.staticTexts["mode-AUTO"].tap()
         XCTAssertTrue(app.buttons["exposure-aperture"].label.contains("AUTO"))
@@ -698,13 +684,11 @@ extension CaptureTests {
         XCTAssertEqual(app.buttons["촬영"].frame, shutter)
         app.buttons["1/60"].tap()
         XCTAssertEqual(mode.label, "S")
-        app.buttons["exposure-iso"].tap()
-        XCTAssertEqual(preview.frame, initial)
-        XCTAssertEqual(app.buttons["촬영"].frame, shutter)
-        app.buttons["100"].tap()
+        app.staticTexts["mode-M"].tap()
         XCTAssertEqual(mode.label, "M")
+        app.buttons["exposure-shutter"].tap()
         app.buttons["자동"].tap()
-        XCTAssertEqual(mode.label, "S")
+        XCTAssertEqual(mode.label, "AUTO")
         app.buttons["전체 자동"].tap()
         XCTAssertEqual(mode.label, "AUTO")
     }
@@ -764,7 +748,6 @@ extension CaptureTests {
         openCameraIfNeeded(app)
 
         let cases: [(String, String, String)] = [
-            ("iso", "320", "AUTO 기준 320"),
             ("aperture", "ƒ16.0", "AUTO 기준 ƒ16.0"),
             ("shutter", "1/125", "AUTO 기준 1/125")
         ]
@@ -867,60 +850,7 @@ extension CaptureTests {
         shutter.tap()
         XCTAssertEqual(arc.value as? String, released)
 
-        app.buttons["exposure-iso"].tap()
-        let wheel = app.descendants(matching: .any)["exposure-scale-iso"]
-        XCTAssertTrue(wheel.waitForExistence(timeout: 5))
-        XCTAssertFalse(arc.exists)
-        let automaticISO = wheel.label
-            .components(separatedBy: "AUTO 기준 ")
-            .last?
-            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let centeredTick = app.buttons[automaticISO]
-        XCTAssertTrue(centeredTick.waitForExistence(timeout: 3),
-                      "The dial should expose the actual automatic ISO reading")
-        let numericTicks = app.buttons.matching(NSPredicate(format: "label MATCHES %@", "^[0-9]+$"))
-        let visibleTicks = numericTicks.allElementsBoundByIndex.filter(\.isHittable)
-        let wheelCenter = centeredTick.frame.midX
-        XCTAssertEqual(wheelCenter, arcCenter, accuracy: 4)
-        let wheelOption = visibleTicks
-            .filter { $0.label != centeredTick.label }
-            .min(by: { abs($0.frame.midX - wheelCenter) < abs($1.frame.midX - wheelCenter) })
-        guard let wheelOption else {
-            XCTFail("The AUTO ISO dial should show a neighboring value")
-            return
-        }
-        let expectedISO = wheelOption.label
-        let dragRight = wheelOption.frame.midX > wheelCenter
-        app.buttons[expectedISO].tap()
-        waitForPosition(of: app.buttons[expectedISO], coordinate: \.midX, near: wheelCenter)
-        XCTAssertEqual(wheel.value as? String, expectedISO)
-        let tappedISO = Int(wheel.value as? String ?? "") ?? 0
-        XCTAssertGreaterThan(tappedISO, 0)
-        XCTAssertNotEqual(String(tappedISO), automaticISO)
-
-        let isoStart = wheel.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.22))
-        let isoEnd = wheel.coordinate(withNormalizedOffset: CGVector(dx: dragRight ? 0.75 : 0.25, dy: 0.22))
-        isoStart.press(forDuration: 0.05, thenDragTo: isoEnd, withVelocity: .slow, thenHoldForDuration: 0)
-        let isoValue = (wheel.value as? String).flatMap(Int.init) ?? 0
-        XCTAssertGreaterThan(isoValue, 0)
-        XCTAssertNotEqual(isoValue, tappedISO)
-        app.buttons["exposure-iso"].tap()
-        app.buttons["exposure-iso"].tap()
-        XCTAssertEqual(wheel.value as? String, String(isoValue))
-
-        app.buttons["자동"].tap()
-        XCTAssertEqual(wheel.value as? String, "AUTO")
-        // Metering can change between unlocking ISO and the next UI snapshot.
-        let aligned = NSPredicate { _, _ in
-            guard wheel.exists, wheel.value as? String == "AUTO",
-                  let reference = wheel.label.components(separatedBy: "AUTO 기준 ").last,
-                  Int(reference) != nil else { return false }
-            let tick = app.buttons[reference]
-            return tick.exists && abs(tick.frame.midX - arcCenter) < 4
-        }
-        let restored = XCTNSPredicateExpectation(predicate: aligned, object: wheel)
-        XCTAssertEqual(XCTWaiter.wait(for: [restored], timeout: 5), .completed,
-                       "AUTO must center the current ISO reference")
+        XCTAssertFalse(app.buttons["exposure-iso"].exists)
         XCTAssertFalse(shutter.label.contains("AUTO"))
 
         app.buttons["exposure-aperture"].tap()
