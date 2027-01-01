@@ -1353,7 +1353,10 @@ struct CameraScreen: View {
                                                       automaticValue: camera.meteredExposure.value(for: control),
                                                       settings: $exposure)
                                             .id(control)
-                                        Button { exposure[control] = nil } label: { Text("자동").rotationEffect(rotation) }
+                                        Button {
+                                            exposure[control] = nil
+                                            if control == .shutter { exposure.iso = nil }
+                                        } label: { Text("자동").rotationEffect(rotation) }
                                             .font(.subheadline.bold()).frame(minWidth: 72, minHeight: 44)
                                             .foregroundStyle(.mint)
                                     }
@@ -1742,7 +1745,6 @@ private struct ExposurePanel: View {
     var body: some View {
         HStack(spacing: 8) {
             control(.aperture)
-            control(.iso)
             control(.shutter)
         }.padding(.horizontal, 14)
     }

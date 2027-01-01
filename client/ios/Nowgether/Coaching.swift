@@ -309,14 +309,14 @@ struct CoachingOverlay: View {
     let exposure: ExposureSettings
     @Binding var selected: ExposureControl?
     private enum Lesson: String {
-        case frame = "1 / 5  구도", iso = "2 / 5  감도", bias = "3 / 5  밝기"
-        case aperture = "4 / 5  조리개", shutter = "5 / 5  셔터", ready = "촬영 준비"
+        case frame = "1 / 4  구도", bias = "2 / 4  밝기"
+        case aperture = "3 / 4  조리개", shutter = "4 / 4  셔터", ready = "촬영 준비"
     }
     @State private var page: Lesson = .frame
 
     private var lesson: Lesson {
         switch selected {
-        case .iso: return .iso
+        case .iso: return .frame
         case .bias: return .bias
         case .shutter: return .shutter
         case .aperture: return .aperture
@@ -331,9 +331,6 @@ struct CoachingOverlay: View {
         }
         switch lesson {
         case .frame:
-            if available(.iso) { selected = .iso; return }
-            fallthrough
-        case .iso:
             if available(.bias) { selected = .bias; return }
             fallthrough
         case .bias: selected = .aperture
@@ -352,12 +349,9 @@ struct CoachingOverlay: View {
             if pinned != nil { return "선택한 지점을 기준으로 구도를 잡아요." }
             if camera.zoomFactor > 1 { return "확대한 화면에서 피사체를 탭하면 구도를 살펴봐요." }
             return "피사체를 탭해 구도를 다시 잡으세요."
-        case .iso:
-            if hint.hasPrefix("감도") { return hint }
-            return "ISO를 낮추면 노이즈가 줄고, 어두우면 셔터가 느려질 수 있어요."
         case .bias:
             if hint.hasPrefix("밝기") { return hint }
-            return exposure.mode == "M" ? "ISO와 셔터는 유지하고 사진 밝기만 보정해요." : "피사체가 어두울 때 자동 노출 여유를 확인해요."
+            return exposure.mode == "M" ? "촬영 설정은 유지하고 사진 밝기만 보정해요." : "피사체가 어두울 때 자동 노출 여유를 확인해요."
         case .aperture:
             if hint.hasPrefix("조리개") || hint.hasPrefix("심도 효과") { return hint }
             return "ƒ값을 낮추면 더 밝아지고 배경이 흐려져요."
