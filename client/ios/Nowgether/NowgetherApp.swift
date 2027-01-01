@@ -867,12 +867,8 @@ private struct CaptureEffects: Equatable {
     let center: CGPoint
     private static let context = CIContext(options: [.cacheIntermediates: false])
 
-    static func strength(_ aperture: Double) -> Double {
-        min(1, max(0, log2(16 / aperture) / log2(16 / 1.8)))
-    }
-
     func render(_ data: Data, depth: DepthGrid?) -> Data? {
-        let strength = aperture.map(Self.strength) ?? 0
+        let strength = aperture.map(ExposureSettings.blurStrength) ?? 0
         guard strength > 0 || ev != 0 else { return data }
         #if !targetEnvironment(simulator)
         if ev == 0 && depth?.mask(center: center) == nil { return data }
@@ -894,7 +890,7 @@ private struct CaptureEffects: Equatable {
 
     // Preview and capture operate in the same unrotated sensor coordinate system.
     func filtered(_ raw: CIImage, depth: DepthGrid?, limit: Int) -> CGImage? {
-        let strength = aperture.map(Self.strength) ?? 0
+        let strength = aperture.map(ExposureSettings.blurStrength) ?? 0
         let bounds = raw.extent
         var output = raw
         if ev != 0 {
@@ -1821,7 +1817,7 @@ private struct ExposureScale: View {
         let pivotY = 15 + radius
         let major: Bool
         if control == .aperture {
-            major = [1.8, 2.8, 4, 5.6, 8, 11, 16].contains(values[i])
+            major = [1.2, 1.8, 2.8, 4, 5.6, 8, 11, 16].contains(values[i])
         } else {
             major = i == 0 || i == values.count - 1
                 || ((i - baseline).isMultiple(of: 3) && i > 1 && i < values.count - 2)

@@ -806,6 +806,9 @@ extension CaptureTests {
         app.buttons["자동"].tap()
         XCTAssertTrue(aperture.label.contains("AUTO"))
         app.buttons["ƒ5.6"].tap()
+        app.buttons["ƒ2.8"].tap()
+        app.buttons["ƒ1.2"].tap()
+        XCTAssertTrue(aperture.label.contains("ƒ1.2"))
         aperture.tap()
         app.buttons["촬영"].tap()
         let saved = app.buttons["보관함 \(count + 2)"]
@@ -817,8 +820,8 @@ extension CaptureTests {
         XCTAssertTrue(saved.waitForExistence(timeout: 10))
         saved.tap()
         app.buttons["최근 두 장 비교"].tap()
-        XCTAssertTrue(app.staticTexts["가상 ƒ5.6"].waitForExistence(timeout: 5))
-        XCTAssertEqual(app.staticTexts.matching(identifier: "가상 ƒ5.6").count, 1)
+        XCTAssertTrue(app.staticTexts["가상 ƒ1.2"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts.matching(identifier: "가상 ƒ1.2").count, 1)
         #endif
     }
 }

@@ -15,7 +15,7 @@ enum ExposureControl: CaseIterable {
     func values(in limits: ExposureCapabilities) -> [Double] {
         switch self {
         case .aperture:
-            return [1.8, 2, 2.2, 2.5, 2.8, 3.2, 3.5, 4, 4.5, 5, 5.6, 6.3, 7.1, 8, 9, 10, 11, 13, 16]
+            return [1.2, 1.4, 1.6, 1.8, 2, 2.2, 2.5, 2.8, 3.2, 3.5, 4, 4.5, 5, 5.6, 6.3, 7.1, 8, 9, 10, 11, 13, 16]
         case .iso:
             guard let range = limits.iso, limits.shutterSeconds != nil else { return [] }
             return [25,32,40,50,64,80,100,125,160,200,250,320,400,500,640,800,1000,
@@ -65,6 +65,11 @@ struct ExposureSettings: Equatable {
     var seconds: Double?
     var bias: Double?
     var virtualAperture: Double?
+
+    // Keep the existing ƒ1.8 radius as the reference, extending the curve below it.
+    static func blurStrength(_ aperture: Double) -> Double {
+        max(0, log2(16 / max(1.2, aperture)) / log2(16 / 1.8))
+    }
 
     // Hardware metering applies the bias unless both controls are locked.
     var digitalEV: Double {
