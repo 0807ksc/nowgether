@@ -308,6 +308,8 @@ struct CoachingOverlay: View {
     @ObservedObject var camera: Camera
     let exposure: ExposureSettings
     @Binding var selected: ExposureControl?
+    let compositionStep: Int
+    @State private var previousStep = 0
     private enum Lesson: String {
         case frame = "1 / 4  구도", bias = "2 / 4  밝기"
         case aperture = "3 / 4  조리개", shutter = "4 / 4  셔터", ready = "촬영 준비"
@@ -381,7 +383,6 @@ struct CoachingOverlay: View {
     @State private var choice = 0
     @State private var motion = GuideMotion(seed: .zero)
     @State private var tilt: Double?
-    @State private var silhouette = [CGPoint]()
     @State private var extent = CGSize.zero
     @State private var aligned = false
     @State private var automatic = false
@@ -395,13 +396,13 @@ struct CoachingOverlay: View {
     private var stageTitle: String {
         guard lesson == .frame, !options.isEmpty else { return lesson.rawValue }
         let name = options[choice].name
-        return options.count > 1 ? "구도 · \(name)  \(choice + 1)/\(options.count)  ↔" : "구도 · " + name
+        return options.count > 1 ? "구도 · \(name)  \(choice + 1)/\(options.count)  ↔ ↕" : "구도 · " + name
     }
 
     private func cycle(_ step: Int) {
         guard lesson == .frame, options.count > 1, let point = trackedAnchor else { return }
         camera.cancelHold()
-        choice = (choice + step + options.count) % options.count
+        choice = (choice + step % options.count + options.count) % options.count
         aligned = false
         place(point)
     }
@@ -522,7 +523,7 @@ struct CoachingOverlay: View {
         GeometryReader { geometry in
             if enabled, let option = options.indices.contains(choice) ? options[choice] : nil,
                let anchor = trackedAnchor {
-                CompositionLines(option: option, anchor: anchor, extent: extent, outline: silhouette,
+                CompositionLines(option: option, anchor: anchor, extent: extent,
                                  aligned: aligned, rotation: rotation, tilt: tilt,
                                  zoom: camera.zoomFactor, minimum: camera.lensStops.min() ?? 1)
                     .allowsHitTesting(false)
@@ -574,10 +575,10 @@ struct CoachingOverlay: View {
                     .padding(.leading, 10)
                     .contentShape(Rectangle())
                     .gesture(DragGesture(minimumDistance: 20).onEnded { value in
-                        if abs(value.translation.width) > abs(value.translation.height) {
-                            cycle(value.translation.width < 0 ? 1 : -1)
-                        }
+                        let v = value.translation
+                        cycle(abs(v.width) > abs(v.height) ? (v.width < 0 ? 1 : -1) : (v.height > 0 ? 1 : -1))
                     })
+                    .accessibilityAction(named: "이전 구도") { cycle(-1) }
                     .accessibilityAction(named: "다음 구도") { cycle(1) }
                     Button(action: advance) {
                         Image(systemName: lesson == .ready ? "arrow.counterclockwise" : "arrow.right")
@@ -618,7 +619,12 @@ struct CoachingOverlay: View {
                 }
             }
             #endif
-            .onAppear { search(geometry.size) }
+            .onAppear { previousStep = compositionStep; search(geometry.size) }
+            .onChange(of: compositionStep) { step in
+                let delta = step - previousStep
+                previousStep = step
+                if enabled { cycle(delta) }
+            }
             .onChange(of: lesson) { _ in search(geometry.size) }
             .onChange(of: selected) { control in if control != nil { page = .frame } }
             .onChange(of: camera.focusRevision) { _ in
@@ -640,7 +646,6 @@ struct CoachingOverlay: View {
         camera.cancelHold()
         ticket = UUID()
         tilt = nil
-        silhouette = []
         options = []
         choice = 0
         aligned = false
@@ -663,7 +668,6 @@ struct CoachingOverlay: View {
         if let subject {
             automatic = true
             extent = CGSize(width: subject.width * size.width, height: subject.height * size.height)
-            silhouette = offsets
             let landscape = rotation != .zero
             let local = offsets.map { point -> CGPoint in
                 let x = point.x / extent.width, y = point.y / extent.height
@@ -796,7 +800,6 @@ private struct CompositionLines: View, Animatable {
         set { anchor = CGPoint(x: newValue.first, y: newValue.second) }
     }
     let extent: CGSize
-    let outline: [CGPoint]
     let aligned: Bool
     let rotation: Angle
     let tilt: Double?
@@ -846,13 +849,20 @@ private struct CompositionLines: View, Animatable {
                     }
                 }
                 ctx.strokeGuide(lines, width: 1.3)
-                if !outline.isEmpty {
-                    var shape = Path()
-                    shape.addLines(outline.map { CGPoint(x: anchor.x+$0.x, y: anchor.y+$0.y) })
-                    shape.closeSubpath()
-                    ctx.fill(shape, with: .color(color.opacity(0.09)))
-                    ctx.stroke(shape, with: .color(color.opacity(0.85)), lineWidth: 1.5)
-                }
+                // Track the subject as a region, independent of noisy segmentation edges.
+                let rx = max(20, extent.width / 2 + 5)
+                let ry = max(20, extent.height / 2 + 5)
+                let cut = min(rx, ry) * 0.48
+                var region = Path()
+                region.addLines([
+                    CGPoint(x: -rx+cut, y: -ry), CGPoint(x: rx-cut, y: -ry),
+                    CGPoint(x: rx, y: -ry+cut), CGPoint(x: rx, y: ry-cut),
+                    CGPoint(x: rx-cut, y: ry), CGPoint(x: -rx+cut, y: ry),
+                    CGPoint(x: -rx, y: ry-cut), CGPoint(x: -rx, y: -ry+cut)
+                ].map { CGPoint(x: anchor.x+$0.x, y: anchor.y+$0.y) })
+                region.closeSubpath()
+                ctx.stroke(region, with: .color(.black.opacity(0.36)), lineWidth: 3)
+                ctx.stroke(region, with: .color(color.opacity(0.9)), lineWidth: 1.6)
                 if abs(scale-1) > 0.05 {
                     let width = extent.width*scale, height = extent.height*scale
                     let rect = CGRect(x: target.x-width/2,y: target.y-height/2,width: width,height: height)

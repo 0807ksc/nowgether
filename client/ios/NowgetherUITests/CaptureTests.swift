@@ -149,6 +149,18 @@ final class CaptureTests: XCTestCase {
             XCTAssertNotEqual(stage.label, original)
             stage.swipeRight()
             XCTAssertEqual(stage.label, original)
+            let preview = app.otherElements["focus-preview"]
+            preview.swipeDown()
+            let chosen = stage.label
+            XCTAssertNotEqual(chosen, original)
+            sleep(1)
+            XCTAssertEqual(stage.label, chosen)
+            preview.swipeUp()
+            XCTAssertEqual(stage.label, original)
+            preview.swipeLeft()
+            XCTAssertEqual(stage.label, chosen)
+            preview.swipeRight()
+            XCTAssertEqual(stage.label, original)
         }
         toggle.tap()
         XCTAssertFalse(anchor.exists)
