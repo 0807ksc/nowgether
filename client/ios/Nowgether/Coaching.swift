@@ -23,6 +23,40 @@ final class CoachingMeter: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     private var latestMessage = ""
     private var latestTarget: CGPoint?
     private var tracker: SubjectTrack?
+    private let holdMotion = CMMotionManager()
+    private var holdSample: ((CVPixelBuffer, Double) -> Void)?
+    private var holdTime = -Double.infinity
+
+    func stopHold() {
+        queue.async { [self] in
+            holdSample = nil
+            holdMotion.stopGyroUpdates()
+        }
+    }
+
+    // Independent of the coaching toggle and of the smoothed display coordinates.
+    func beginHold(sensor: CGPoint, device: AVCaptureDevice, receive: @escaping (SteadyShutter.Step, Double) -> Void) {
+        queue.async { [self] in
+            let tracker = SubjectTrack(seed: sensor)
+            var gate = SteadyShutter()
+            let began = ProcessInfo.processInfo.systemUptime
+            holdTime = began
+            if holdMotion.isGyroAvailable {
+                holdMotion.gyroUpdateInterval = 1.0 / 30
+                holdMotion.startGyroUpdates()
+            }
+            holdSample = { [weak self] pixels, time in
+                guard let self else { return }
+                let rate = self.holdMotion.gyroData?.rotationRate
+                let speed = rate.map { sqrt($0.x*$0.x + $0.y*$0.y + $0.z*$0.z) } ?? 0
+                let settled = time-began >= 0.35 && !device.isAdjustingFocus && !device.isAdjustingExposure
+                let position = tracker.next(pixels)
+                let step = gate.sample(at: time, point: position, settled: settled, rotationRate: speed)
+                receive(step,time)
+            }
+        }
+    }
+
     private var lastTrackTime = 0.0
     private var lastGoodTrack = -Double.infinity
     private var trackedPoint = CGPoint(x: 0.5, y: 0.5)
@@ -229,6 +263,10 @@ final class CoachingMeter: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     func captureOutput(_ output: AVCaptureOutput, didOutput buffer: CMSampleBuffer, from connection: AVCaptureConnection) {
         guard let pixels = CMSampleBufferGetImageBuffer(buffer) else { return }
         let now = ProcessInfo.processInfo.systemUptime
+        if let holdSample, now-holdTime >= 0.09 {
+            holdTime = now
+            holdSample(pixels,now)
+        }
         detect(pixels, now: now)
         if adviceHandler != nil && now - lastTrackTime >= 1.0 / 10 {
             lastTrackTime = now
