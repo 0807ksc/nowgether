@@ -194,6 +194,11 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
         if remaining != nil { remaining = nil }
     }
 
+    func compositionChanged() {
+        cancelHold()
+        if !busy && !focusPending { needsNewSubject = false }
+    }
+
     func toggleHold() {
         cancelHold()
         autoShutter.toggle()
