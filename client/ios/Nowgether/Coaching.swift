@@ -386,6 +386,7 @@ struct CoachingOverlay: View {
     @State private var choice = 0
     @State private var motion = GuideMotion(seed: .zero)
     @State private var tilt: Double?
+    @State private var contour: [CGPoint] = []
     @State private var extent = CGSize.zero
     @State private var aligned = false
     @State private var automatic = false
@@ -526,7 +527,7 @@ struct CoachingOverlay: View {
         GeometryReader { geometry in
             if enabled, let option = options.indices.contains(choice) ? options[choice] : nil,
                let anchor = trackedAnchor {
-                CompositionLines(option: option, anchor: anchor, extent: extent,
+                CompositionLines(option: option, anchor: anchor, extent: extent, contour: contour,
                                  aligned: aligned, rotation: rotation, tilt: tilt,
                                  zoom: camera.zoomFactor, minimum: camera.lensStops.min() ?? 1)
                     .allowsHitTesting(false)
@@ -649,6 +650,7 @@ struct CoachingOverlay: View {
         camera.cancelHold()
         ticket = UUID()
         tilt = nil
+        contour = []
         options = []
         choice = 0
         aligned = false
@@ -670,6 +672,7 @@ struct CoachingOverlay: View {
         analysisSize = size
         if let subject {
             automatic = true
+            contour = Guide.displayContour(offsets)
             extent = CGSize(width: subject.width * size.width, height: subject.height * size.height)
             let landscape = rotation != .zero
             let local = offsets.map { point -> CGPoint in
@@ -803,6 +806,7 @@ private struct CompositionLines: View, Animatable {
         set { anchor = CGPoint(x: newValue.first, y: newValue.second) }
     }
     let extent: CGSize
+    let contour: [CGPoint]
     let aligned: Bool
     let rotation: Angle
     let tilt: Double?
@@ -852,20 +856,23 @@ private struct CompositionLines: View, Animatable {
                     }
                 }
                 ctx.strokeGuide(lines, width: 1.3)
-                // Track the subject as a region, independent of noisy segmentation edges.
-                let rx = max(20, extent.width / 2 + 5)
-                let ry = max(20, extent.height / 2 + 5)
-                let cut = min(rx, ry) * 0.48
-                var region = Path()
-                region.addLines([
-                    CGPoint(x: -rx+cut, y: -ry), CGPoint(x: rx-cut, y: -ry),
-                    CGPoint(x: rx, y: -ry+cut), CGPoint(x: rx, y: ry-cut),
-                    CGPoint(x: rx-cut, y: ry), CGPoint(x: -rx+cut, y: ry),
-                    CGPoint(x: -rx, y: ry-cut), CGPoint(x: -rx, y: -ry+cut)
-                ].map { CGPoint(x: anchor.x+$0.x, y: anchor.y+$0.y) })
-                region.closeSubpath()
-                ctx.stroke(region, with: .color(.black.opacity(0.36)), lineWidth: 3)
-                ctx.stroke(region, with: .color(color.opacity(0.9)), lineWidth: 1.6)
+                if contour.count >= 3 {
+                    var shape = Path()
+                    let n = contour.count
+                    func inset(_ a: CGPoint, toward b: CGPoint) -> CGPoint {
+                        CGPoint(x: a.x + 0.22*(b.x-a.x), y: a.y + 0.22*(b.y-a.y))
+                    }
+                    shape.move(to: inset(contour[0], toward: contour[n-1]))
+                    for i in contour.indices {
+                        let point = contour[i], next = contour[(i+1)%n]
+                        shape.addQuadCurve(to: inset(point, toward: next), control: point)
+                        shape.addLine(to: inset(next, toward: point))
+                    }
+                    shape.closeSubpath()
+                    let border = shape.offsetBy(dx: anchor.x, dy: anchor.y)
+                    ctx.stroke(border, with: .color(.black.opacity(0.35)), lineWidth: 3)
+                    ctx.stroke(border, with: .color(color.opacity(0.88)), lineWidth: 1.5)
+                }
                 if abs(scale-1) > 0.05 {
                     let width = extent.width*scale, height = extent.height*scale
                     let rect = CGRect(x: target.x-width/2,y: target.y-height/2,width: width,height: height)
