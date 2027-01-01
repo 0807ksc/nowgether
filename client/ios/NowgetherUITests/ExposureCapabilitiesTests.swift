@@ -1,6 +1,19 @@
 import XCTest
 
 final class ExposureCapabilitiesTests: XCTestCase {
+    func testWideApertureSteps() {
+        XCTAssertEqual(ExposureSettings.blurStrength(1.8), 1)
+        XCTAssertEqual(ExposureSettings.blurStrength(16), 0)
+        var settings = ExposureSettings()
+        for (wide, narrow) in [(1.2, 1.4), (1.4, 1.6), (1.6, 1.8)] {
+            XCTAssertGreaterThan(ExposureSettings.blurStrength(wide), ExposureSettings.blurStrength(narrow))
+            settings.virtualAperture = wide
+            let ev = settings.digitalEV
+            settings.virtualAperture = narrow
+            XCTAssertGreaterThan(ev, settings.digitalEV)
+        }
+    }
+
     func testBoundaryValues() {
         let limits = ExposureCapabilities(customExposure: true, minISO: 25, maxISO: 1600,
                                           minSeconds: 0.001, maxSeconds: 1,
