@@ -32,7 +32,11 @@ final class CoachingMeter: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     private var tracking = false
     private var lastPublishedAt = 0.0
 
+    // Keep Core Image off the video/depth delegate queue. Never retain a backlog of sensor buffers.
+    private let renderQueue = DispatchQueue(label: "nowgether.preview", qos: .userInitiated)
+    private let renderSlot = DispatchSemaphore(value: 1)
     private var preview: ((CVPixelBuffer, DepthGrid?) -> Void)?
+    private let depthQueue = DispatchQueue(label: "nowgether.depth", qos: .userInitiated)
     private var depthOutput: AVCaptureDepthDataOutput?
     private var latestDepth: (CMTime, DepthGrid)?
     private var currentDepth: AVCaptureDepthDataOutput?
@@ -50,7 +54,7 @@ final class CoachingMeter: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
                 session.addOutput(depth)
                 depth.isFilteringEnabled = true
                 depth.alwaysDiscardsLateDepthData = true
-                depth.setDelegate(self, callbackQueue: queue)
+                depth.setDelegate(self, callbackQueue: depthQueue)
                 depthOutput = depth
             }
         }
@@ -62,9 +66,12 @@ final class CoachingMeter: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
 
     func depthDataOutput(_ output: AVCaptureDepthDataOutput, didOutput depthData: AVDepthData,
                          timestamp: CMTime, connection: AVCaptureConnection) {
-        guard currentDepth === output, preview != nil else { return }
         let map = depthData.converting(toDepthDataType: kCVPixelFormatType_DisparityFloat32).depthDataMap
-        if let grid = DepthGrid(map, limit: 128) { latestDepth = (timestamp,grid) }
+        guard let grid = DepthGrid(map, limit: 128, preview: true) else { return }
+        queue.async { [self] in
+            guard currentDepth === output, preview != nil else { return }
+            latestDepth = (timestamp, grid)
+        }
     }
 
     private var lastPreviewTime = 0.0
@@ -256,11 +263,14 @@ final class CoachingMeter: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         }
         if let preview {
             let time = ProcessInfo.processInfo.systemUptime
-            if time - lastPreviewTime >= 1.0 / 24 {
+            if time - lastPreviewTime >= 1.0 / 24, renderSlot.wait(timeout: .now()) == .success {
                 lastPreviewTime = time
                 let stamp = CMSampleBufferGetPresentationTimeStamp(buffer)
                 let depth = latestDepth.flatMap { abs(CMTimeSubtract(stamp, $0.0).seconds) <= 0.08 ? $0.1 : nil }
-                preview(pixels, depth)
+                renderQueue.async { [renderSlot] in
+                    defer { renderSlot.signal() }
+                    autoreleasepool { preview(pixels, depth) }
+                }
             }
         }
         guard let sample, let lens,

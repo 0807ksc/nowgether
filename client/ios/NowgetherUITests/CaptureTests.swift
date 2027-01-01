@@ -957,6 +957,7 @@ extension CaptureTests {
     func testPreviewPixelsReflectApertureAndBrightness() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
+        app.launchArguments = ["-previewStall"]
         app.launch()
         openCameraIfNeeded(app)
         let toggle = app.buttons["coach-toggle"]
@@ -999,6 +1000,9 @@ extension CaptureTests {
         }
         waitForPatch { detail, _ in detail < base.detail * 0.8 }
         let neutral = try patch()
+        // Simulate loss of video delivery without resetting the selected aperture.
+        waitForPatch { detail, _ in abs(detail - base.detail) < base.detail * 0.05 }
+        XCTAssertTrue(aperture.label.contains("ƒ5.6"))
         aperture.tap()
         app.buttons["ƒ4.0"].tap()
         aperture.tap()

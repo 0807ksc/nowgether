@@ -48,3 +48,26 @@ final class DepthGridTests: XCTestCase {
         XCTAssertEqual(contrast(CGPoint(x: 0.1,y: 0.1),10,144),left,accuracy: 4)
     }
 }
+
+extension DepthGridTests {
+    func testLiveSamplingKeepsPlanesAndPhotoResolution() throws {
+        var buffer: CVPixelBuffer?
+        XCTAssertEqual(CVPixelBufferCreate(nil, 640, 480, kCVPixelFormatType_DisparityFloat32,
+                                           nil, &buffer), kCVReturnSuccess)
+        let pixels = try XCTUnwrap(buffer)
+        CVPixelBufferLockBaseAddress(pixels, [])
+        let data = try XCTUnwrap(CVPixelBufferGetBaseAddress(pixels)).assumingMemoryBound(to: Float.self)
+        let stride = CVPixelBufferGetBytesPerRow(pixels) / MemoryLayout<Float>.stride
+        for y in 0..<480 {
+            for x in 0..<640 { data[y*stride+x] = y < 240 ? 1 : 2 }
+        }
+        CVPixelBufferUnlockBaseAddress(pixels, [])
+        let live = try XCTUnwrap(DepthGrid(pixels, limit: 128, preview: true))
+        XCTAssertEqual([live.width,live.height], [128,96])
+        let mask = try XCTUnwrap(live.mask(center: CGPoint(x: 0.5, y: 0.25)))
+        XCTAssertEqual(mask.first, 0)
+        XCTAssertEqual(mask.last, 255)
+        let photo = try XCTUnwrap(DepthGrid(pixels, limit: 256))
+        XCTAssertEqual([photo.width,photo.height], [256,192])
+    }
+}
