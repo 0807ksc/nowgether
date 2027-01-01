@@ -1,11 +1,12 @@
 import Foundation
 
 enum ExposureControl: CaseIterable {
-    case iso, bias, shutter, aperture
+    case iso, bias, shutter, aperture, wb
 
     var title: String {
         switch self {
         case .aperture: return "가상 조리개"
+        case .wb: return "화이트 밸런스"
         case .iso: return "ISO"
         case .bias: return "밝기"
         case .shutter: return "셔터"
@@ -16,6 +17,7 @@ enum ExposureControl: CaseIterable {
         switch self {
         case .aperture:
             return [1.2, 1.4, 1.6, 1.8, 2, 2.2, 2.5, 2.8, 3.2, 3.5, 4, 4.5, 5, 5.6, 6.3, 7.1, 8, 9, 10, 11, 13, 16]
+        case .wb: return stride(from: 2500.0, through: 10000, by: 100).map { $0 }
         case .iso:
             guard let range = limits.iso, limits.shutterSeconds != nil else { return [] }
             return [25,32,40,50,64,80,100,125,160,200,250,320,400,500,640,800,1000,
@@ -36,6 +38,7 @@ enum ExposureControl: CaseIterable {
     func label(_ value: Double) -> String {
         switch self {
         case .aperture: return String(format: "ƒ%.1f", value)
+        case .wb: return String(format: "%.0fK", value)
         case .iso: return String(format: "%.0f", value)
         case .bias: return String(format: "%+.1f", value)
         case .shutter: return String(format: "1/%.0f", 1 / value)
@@ -48,9 +51,12 @@ struct MeteredExposure: Equatable {
     var iso: Double
     var seconds: Double
     var bias: Double
+    var temperature: Double = 5500
+    var nativeWB = false
 
     func value(for control: ExposureControl) -> Double {
         switch control {
+        case .wb: return temperature
         case .iso: return iso
         case .shutter: return seconds
         case .bias: return bias
@@ -65,6 +71,7 @@ struct ExposureSettings: Equatable {
     var seconds: Double?
     var bias: Double?
     var virtualAperture: Double?
+    var whiteBalance: Double?
 
     // Keep the existing ƒ1.8 radius as the reference, extending the curve below it.
     static func blurStrength(_ aperture: Double) -> Double {
@@ -91,6 +98,7 @@ struct ExposureSettings: Equatable {
         get {
             switch control {
             case .aperture: return virtualAperture
+            case .wb: return whiteBalance
             case .iso: return iso
             case .shutter: return seconds
             case .bias: return bias
@@ -99,6 +107,7 @@ struct ExposureSettings: Equatable {
         set {
             switch control {
             case .aperture: virtualAperture = newValue
+            case .wb: whiteBalance = newValue
             case .iso: iso = newValue
             case .shutter: seconds = newValue
             case .bias: bias = newValue
