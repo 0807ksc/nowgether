@@ -920,13 +920,17 @@ private struct FilteredPreview: View {
     let effects: CaptureEffects
     let zoom: CGFloat
     let orientation: AVCaptureVideoOrientation
-    @State private var frame: UIImage?
+    private struct LiveFrame {
+        let image: UIImage
+        let expires: UInt64?
+    }
+    @State private var frame: LiveFrame?
     @State private var generation = UUID()
 
     var body: some View {
         GeometryReader { geometry in
             if effects.active, let frame {
-                Image(uiImage: frame)
+                Image(uiImage: frame.image)
                     .resizable().scaledToFill()
                     .frame(width: geometry.size.width, height: geometry.size.height)
                     .scaleEffect(zoom)
@@ -935,6 +939,15 @@ private struct FilteredPreview: View {
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+        // If depth/input reconfiguration stops delivery, expose the live preview underneath.
+        .task(id: frame?.expires) {
+            guard let deadline = frame?.expires else { return }
+            let now = DispatchTime.now().uptimeNanoseconds
+            if deadline > now {
+                do { try await Task.sleep(nanoseconds: deadline - now) } catch { return }
+            }
+            if !Task.isCancelled, frame?.expires == deadline { frame = nil }
+        }
         .onAppear { update(effects) }
         .onChange(of: effects) { update($0) }
         .onChange(of: orientation) { _ in frame = nil; update(effects) }
@@ -951,11 +964,20 @@ private struct FilteredPreview: View {
         }
         // Render at preview resolution. Discard queued frames after changes or dismissal.
         func render(_ raw: CIImage, orientation: UIImage.Orientation, depth: DepthGrid? = nil) {
+            #if targetEnvironment(simulator)
+            // A static simulator sample normally has no next frame.
+            let expires: UInt64? = ProcessInfo.processInfo.arguments.contains("-previewStall") && next.aperture == 5.6
+                ? DispatchTime.now().uptimeNanoseconds + 3_000_000_000 : nil
+            #else
+            let expires: UInt64? = DispatchTime.now().uptimeNanoseconds + 250_000_000
+            #endif
             let scale = min(1, 1280 / max(raw.extent.width, raw.extent.height))
             let small = raw.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
             guard let output = next.filtered(small, depth: depth, limit: 128) else { return }
             DispatchQueue.main.async {
-                if generation == ticket { frame = UIImage(cgImage: output, scale: 1, orientation: orientation) }
+                guard generation == ticket else { return }
+                if let expires, DispatchTime.now().uptimeNanoseconds >= expires { return }
+                frame = LiveFrame(image: UIImage(cgImage: output, scale: 1, orientation: orientation), expires: expires)
             }
         }
         #if targetEnvironment(simulator)

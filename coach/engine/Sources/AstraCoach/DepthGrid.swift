@@ -8,15 +8,39 @@ public struct DepthGrid: Sendable {
     public let height: Int
     private let samples: [Float]
 
-    public init?(_ buffer: CVPixelBuffer, limit: Int) {
+    public init?(_ buffer: CVPixelBuffer, limit: Int, preview: Bool = false) {
         guard CVPixelBufferGetPixelFormatType(buffer) == kCVPixelFormatType_DisparityFloat32,
               CVPixelBufferLockBaseAddress(buffer, .readOnly) == kCVReturnSuccess else { return nil }
         defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
         guard let data = CVPixelBufferGetBaseAddress(buffer)?.assumingMemoryBound(to: Float.self) else { return nil }
         let stride = CVPixelBufferGetBytesPerRow(buffer)/MemoryLayout<Float>.stride
-        self.init(width: CVPixelBufferGetWidth(buffer), height: CVPixelBufferGetHeight(buffer), limit: limit) {
+        let w = CVPixelBufferGetWidth(buffer), h = CVPixelBufferGetHeight(buffer)
+        // Bound live work independently of sensor resolution. Photos keep the full tile median.
+        if preview && min(w,h,limit) >= 3 {
+            let scale = min(1, Double(limit)/Double(max(w,h)))
+            let nx = max(1,Int((Double(w)*scale).rounded()))
+            let ny = max(1,Int((Double(h)*scale).rounded()))
+            // AVCaptureDepthDataOutput already filters the live map.
+            var values = [Float](repeating: 0, count: nx * ny)
+            for y in 0..<ny {
+                let row = ((2*y+1)*h/(2*ny))*stride
+                for x in 0..<nx {
+                    let d = data[row + (2*x+1)*w/(2*nx)]
+                    if d.isFinite && d > 0 { values[y*nx+x] = d }
+                }
+            }
+            self.init(liveWidth: nx, height: ny, values: values)
+            return
+        }
+        self.init(width: w, height: h, limit: limit) {
             data[$1*stride+$0]
         }
+    }
+
+    private init(liveWidth: Int, height: Int, values: [Float]) {
+        width = liveWidth
+        self.height = height
+        samples = values
     }
 
     public init?(width w: Int, height h: Int, limit: Int, sample: (Int,Int) -> Float) {
