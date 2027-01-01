@@ -255,7 +255,7 @@ final class CoachingMeter: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
             }
             let rate = motion.gyroData?.rotationRate
             let speed = rate.map { sqrt($0.x*$0.x + $0.y*$0.y + $0.z*$0.z) } ?? 0
-            let settled = lastGoodTrack == now && lens?.isAdjustingFocus == false && lens?.isAdjustingExposure == false
+            let settled = lastGoodTrack == now && lens?.isAdjustingFocus == false
             adviceHandler?(CoachingAdvice(message: latestMessage, target: latestTarget,
                 anchor: trackedPoint, tracking: tracking,
                 tilt: motion.deviceMotion.flatMap { Guide.tilt(x: $0.gravity.x, y: $0.gravity.y) },
@@ -347,6 +347,9 @@ struct CoachingOverlay: View {
     private var instruction: String {
         switch lesson {
         case .frame:
+            if camera.autoShutter && camera.needsNewSubject && !camera.busy {
+                return options.count > 1 ? "다시 찍으려면 탭하거나 구도를 바꾸세요." : "다시 찍으려면 피사체를 탭하세요."
+            }
             if !hint.isEmpty { return hint }
             if pinned != nil { return "선택한 지점을 기준으로 구도를 잡아요." }
             if camera.zoomFactor > 1 { return "확대한 화면에서 피사체를 탭하면 구도를 살펴봐요." }
@@ -401,7 +404,7 @@ struct CoachingOverlay: View {
 
     private func cycle(_ step: Int) {
         guard lesson == .frame, options.count > 1, let point = trackedAnchor else { return }
-        camera.cancelHold()
+        camera.compositionChanged()
         choice = (choice + step % options.count + options.count) % options.count
         aligned = false
         place(point)

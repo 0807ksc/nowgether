@@ -7,6 +7,7 @@ public struct SteadyShutter {
     private var last: Double?
     private var anchor = CGPoint.zero
     private var finished = false
+    private var lastSettled: Double?
 
     public init() {}
 
@@ -18,11 +19,20 @@ public struct SteadyShutter {
         }
         if let last, now <= last || now-last > 0.35 { start = nil }
         last = now
-        guard settled, abs(rotationRate) < 0.12 else {
+        let moving = abs(rotationRate) >= 0.12
+        let displaced = hypot(point.x-anchor.x, point.y-anchor.y) > 0.035
+        if moving || displaced { start = nil }
+        guard !moving else { return .waiting }
+        // Brief autofocus or tracking corrections may suspend, but never trigger, a shot.
+        if !settled {
+            if let start, let lastSettled, now-lastSettled <= 0.32 {
+                return .countdown(max(1, 3 - Int(now-start)))
+            }
             start = nil
             return .waiting
         }
-        if start == nil || hypot(point.x-anchor.x, point.y-anchor.y) > 0.018 {
+        lastSettled = now
+        if start == nil {
             anchor = point
             start = now
         }
