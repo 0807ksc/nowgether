@@ -311,6 +311,7 @@ struct CoachingOverlay: View {
     let compositionStep: Int
     @State private var previousStep = 0
     private enum Lesson: String {
+        case wb = "화이트 밸런스"
         case frame = "1 / 4  구도", bias = "2 / 4  밝기"
         case aperture = "3 / 4  조리개", shutter = "4 / 4  셔터", ready = "촬영 준비"
     }
@@ -319,6 +320,7 @@ struct CoachingOverlay: View {
     private var lesson: Lesson {
         switch selected {
         case .iso: return .frame
+        case .wb: return .wb
         case .bias: return .bias
         case .shutter: return .shutter
         case .aperture: return .aperture
@@ -336,7 +338,7 @@ struct CoachingOverlay: View {
             if available(.bias) { selected = .bias; return }
             fallthrough
         case .bias: selected = .aperture
-        case .aperture:
+        case .aperture, .wb:
             if available(.shutter) { selected = .shutter; return }
             fallthrough
         case .shutter: selected = nil; page = .ready
@@ -354,6 +356,7 @@ struct CoachingOverlay: View {
             if pinned != nil { return "선택한 지점을 기준으로 구도를 잡아요." }
             if camera.zoomFactor > 1 { return "확대한 화면에서 피사체를 탭하면 구도를 살펴봐요." }
             return "피사체를 탭해 구도를 다시 잡으세요."
+        case .wb: return "K를 낮추면 차갑게, 높이면 따뜻하게 보여요."
         case .bias:
             if hint.hasPrefix("밝기") { return hint }
             return exposure.mode == "M" ? "촬영 설정은 유지하고 사진 밝기만 보정해요." : "피사체가 어두울 때 자동 노출 여유를 확인해요."
@@ -393,7 +396,7 @@ struct CoachingOverlay: View {
     @State private var analysisSize = CGSize.zero
 
     private var readyToCount: Bool {
-        enabled && lesson == .frame && aligned && trackingActive && camera.autoShutter &&
+        enabled && selected == nil && lesson == .frame && aligned && trackingActive && camera.autoShutter &&
             !camera.needsNewSubject && !camera.busy && camera.state == .ready
     }
 

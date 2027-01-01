@@ -602,10 +602,15 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
         queue.async { [weak self] in
             guard let self, self.state == .ready,
                   let device = (self.session.inputs.first as? AVCaptureDeviceInput)?.device else { return }
-            let reading = MeteredExposure(iso: Double(device.iso),
+            let lockedWB = device.whiteBalanceMode == .locked && device.supportsKelvin
+            let sample = MeteredExposure(iso: Double(device.iso),
                                           seconds: device.exposureDuration.seconds,
-                                          bias: Double(device.exposureTargetBias))
+                                          bias: Double(device.exposureTargetBias),
+                                          temperature: lockedWB ? 5500 : device.measuredKelvin,
+                                          nativeWB: device.supportsKelvin)
             DispatchQueue.main.async {
+                var reading = sample
+                if lockedWB { reading.temperature = self.meteredExposure.temperature }
                 guard self.attempt == ticket, self.state == .ready,
                       self.meteredExposure != reading else { return }
                 self.meteredExposure = reading
@@ -669,7 +674,8 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
         exposureNotice = nil
         let captureOrientation = orientation
         let date = Date()
-        let effects = CaptureEffects(aperture: exposure.virtualAperture, ev: exposure.digitalEV, center: sensorCenter)
+        let effects = CaptureEffects(kelvin: exposure.whiteBalance, aperture: exposure.virtualAperture,
+                                     ev: exposure.digitalEV, center: sensorCenter)
         #if targetEnvironment(simulator)
         queue.async { [self] in
             let sample = Self.sample(for: captureOrientation).jpegData(compressionQuality: 0.9)
@@ -690,6 +696,10 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
             }
             let settings = AVCapturePhotoSettings(format: [AVVideoCodecKey: AVVideoCodecType.jpeg])
             guard let lens = (session.inputs.first as? AVCaptureDeviceInput)?.device else { return finish(nil) }
+            var photoEffects = effects
+            if lens.supportsKelvin { photoEffects.kelvin = nil }
+            else { photoEffects.reference = lens.measuredKelvin }
+            let finalizedEffects = photoEffects
             let limits = ExposureCapabilities(device: lens, output: output)
             // Balanced photo fusion can override both ISO and duration in low light.
             if exposure.needsCustomExposure { settings.photoQualityPrioritization = .speed }
@@ -699,18 +709,20 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
             }
             let id = settings.uniqueID
             waitingForExposure = id
-            let applied = configureExposure(exposure, limits) { [weak self] timestamp in
+            let balanceReady = DispatchGroup()
+            let applied = configureExposure(exposure, limits, balanceReady: balanceReady) { [weak self] timestamp in
                 guard let self else { return }
-                self.queue.async(execute: DispatchWorkItem {
+                balanceReady.notify(queue: self.queue, work: DispatchWorkItem {
                     guard self.waitingForExposure == id else { return }
                     guard timestamp.isValid, self.session.isRunning, !self.session.isInterrupted,
+                          exposure.whiteBalance == nil || !lens.supportsKelvin || lens.whiteBalanceMode == .locked,
                           !exposure.needsCustomExposure || lens.exposureMode == .custom else {
                         self.cancelExposureWait()
                         return
                     }
                     self.waitingForExposure = nil
                     self.captureExposure = exposure
-                    self.pending = PendingCapture(id: id, date: date, zoom: Double(lens.videoZoomFactor / self.wideReference(lens)), effects: effects)
+                    self.pending = PendingCapture(id: id, date: date, zoom: Double(lens.videoZoomFactor / self.wideReference(lens)), effects: finalizedEffects)
                     self.output.capturePhoto(with: settings, delegate: self)
                 })
             }
@@ -866,7 +878,23 @@ struct Preview: UIViewRepresentable {
 
 // Coordinates refer to the encoded image before applying its EXIF orientation.
 // Only a valid depth plane can drive synthetic blur. Never overwrite the physical EXIF f-number.
+private extension AVCaptureDevice {
+    var supportsKelvin: Bool {
+        isLockingWhiteBalanceWithCustomDeviceGainsSupported && isWhiteBalanceModeSupported(.locked)
+            && isWhiteBalanceModeSupported(.continuousAutoWhiteBalance)
+    }
+
+    var measuredKelvin: Double {
+        let gains = deviceWhiteBalanceGains
+        guard [gains.redGain, gains.greenGain, gains.blueGain].allSatisfy({ $0.isFinite && $0 >= 1 && $0 <= maxWhiteBalanceGain }) else { return 5500 }
+        let value = Double(temperatureAndTintValues(for: gains).temperature)
+        return value.isFinite && value > 0 ? min(10000, max(2500, (value / 100).rounded() * 100)) : 5500
+    }
+}
+
 private struct CaptureEffects: Equatable {
+    var kelvin: Double? = nil
+    var reference: Double = 5500
     let aperture: Double?
     let ev: Double
     let center: CGPoint
@@ -874,9 +902,9 @@ private struct CaptureEffects: Equatable {
 
     func render(_ data: Data, depth: DepthGrid?) -> Data? {
         let strength = aperture.map(ExposureSettings.blurStrength) ?? 0
-        guard strength > 0 || ev != 0 else { return data }
+        guard strength > 0 || ev != 0 || kelvin != nil else { return data }
         #if !targetEnvironment(simulator)
-        if ev == 0 && depth?.mask(center: center) == nil { return data }
+        if kelvin == nil && ev == 0 && depth?.mask(center: center) == nil { return data }
         #endif
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
               let raw = CIImage(data: data, options: [.applyOrientationProperty: false]),
@@ -891,13 +919,19 @@ private struct CaptureEffects: Equatable {
         return CGImageDestinationFinalize(destination) ? result as Data : nil
     }
 
-    var active: Bool { ev != 0 || (aperture ?? 16) < 16 }
+    var active: Bool { kelvin != nil || ev != 0 || (aperture ?? 16) < 16 }
 
     // Preview and capture operate in the same unrotated sensor coordinate system.
     func filtered(_ raw: CIImage, depth: DepthGrid?, limit: Int) -> CGImage? {
         let strength = aperture.map(ExposureSettings.blurStrength) ?? 0
         let bounds = raw.extent
         var output = raw
+        if let kelvin {
+            output = output.applyingFilter("CITemperatureAndTint", parameters: [
+                "inputNeutral": CIVector(x: kelvin, y: 0),
+                "inputTargetNeutral": CIVector(x: reference, y: 0)
+            ])
+        }
         if ev != 0 {
             output = output.applyingFilter("CIExposureAdjust", parameters: [kCIInputEVKey: ev])
         }
@@ -1051,7 +1085,9 @@ struct FocusPreview: View {
                 Preview(camera: camera)
                 #endif
                 FilteredPreview(meter: camera.coaching,
-                                effects: CaptureEffects(aperture: exposure.virtualAperture,
+                                effects: CaptureEffects(kelvin: camera.meteredExposure.nativeWB ? nil : exposure.whiteBalance,
+                                                        reference: exposure.whiteBalance == nil || camera.meteredExposure.nativeWB ? 5500 : camera.meteredExposure.temperature,
+                                                        aperture: exposure.virtualAperture,
                                                         ev: exposure.digitalEV, center: camera.sensorCenter),
                                 zoom: previewScale, orientation: camera.orientation)
                 #if targetEnvironment(simulator)
@@ -1619,6 +1655,7 @@ extension Camera {
     }
 
     private func configureExposure(_ settings: ExposureSettings, _ limits: ExposureCapabilities,
+                                   balanceReady: DispatchGroup? = nil,
                                    completion: ((CMTime) -> Void)? = nil) -> Bool {
         guard let device = (session.inputs.first as? AVCaptureDeviceInput)?.device,
               let target = settings.target(in: limits, currentISO: Double(device.iso),
@@ -1627,6 +1664,24 @@ extension Camera {
         do {
             try device.lockForConfiguration()
             defer { device.unlockForConfiguration() }
+            if device.supportsKelvin {
+                if let kelvin = settings.whiteBalance {
+                    let gains = device.deviceWhiteBalanceGains(for: AVCaptureDevice.WhiteBalanceTemperatureAndTintValues(
+                        temperature: Float(kelvin), tint: 0))
+                    guard gains.redGain.isFinite, gains.greenGain.isFinite, gains.blueGain.isFinite else { return false }
+                    func clamp(_ gain: Float) -> Float { min(device.maxWhiteBalanceGain, max(1, gain)) }
+                    let safe = AVCaptureDevice.WhiteBalanceGains(redGain: clamp(gains.redGain),
+                        greenGain: clamp(gains.greenGain), blueGain: clamp(gains.blueGain))
+                    if let balanceReady {
+                        balanceReady.enter()
+                        device.setWhiteBalanceModeLocked(with: safe) { _ in balanceReady.leave() }
+                    } else {
+                        device.setWhiteBalanceModeLocked(with: safe, completionHandler: nil)
+                    }
+                } else if device.whiteBalanceMode != .continuousAutoWhiteBalance {
+                    device.whiteBalanceMode = .continuousAutoWhiteBalance
+                }
+            }
             switch target {
             case .automatic(let bias):
                 if device.exposureMode != .continuousAutoExposure {
@@ -1759,6 +1814,7 @@ private struct ExposurePanel: View {
     var body: some View {
         HStack(spacing: 8) {
             control(.aperture)
+            control(.wb)
             control(.shutter)
         }.padding(.horizontal, 14)
     }
@@ -1769,8 +1825,8 @@ private struct ExposurePanel: View {
         let accent: Color = .mint
         return Button { selected = selected == item ? nil : item } label: {
             VStack(spacing: 2) {
-                Text(item == .aperture ? "조리개" : item.title).font(.caption).foregroundStyle(.secondary)
-                Text(settings[item] == nil && supported && item != .aperture ? item.label(reading.value(for: item)) : value).font(.headline.monospacedDigit())
+                Text(item == .wb ? "WB" : (item == .aperture ? "조리개" : item.title)).font(.caption).foregroundStyle(.secondary)
+                Text(settings[item] == nil && supported && item != .aperture && item != .wb ? item.label(reading.value(for: item)) : value).font(.headline.monospacedDigit())
                     .foregroundStyle(selected == item || settings[item] != nil ? accent : .white)
             }
             .lineLimit(1).minimumScaleFactor(0.52).allowsTightening(true)
@@ -1854,7 +1910,9 @@ private struct ExposureScale: View {
         let radius = min(size.width, 420) * 486 / 390
         let pivotY = 15 + radius
         let major: Bool
-        if control == .aperture {
+        if control == .wb {
+            major = (i - baseline).isMultiple(of: 5)
+        } else if control == .aperture {
             major = [1.2, 1.8, 2.8, 4, 5.6, 8, 11, 16].contains(values[i])
         } else {
             major = i == 0 || i == values.count - 1

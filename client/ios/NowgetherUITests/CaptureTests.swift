@@ -571,7 +571,7 @@ extension CaptureTests {
         let album = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '보관함 '")).firstMatch
         XCTAssertTrue(shutter.waitForExistence(timeout: 8))
         let initial = try XCTUnwrap(Int(album.label.split(separator: " ").last.map(String.init) ?? ""))
-        let fixed = [shutter, album, app.buttons["전체 자동"], app.buttons["exposure-aperture"],
+        let fixed = [shutter, album, app.buttons["exposure-wb"], app.buttons["전체 자동"], app.buttons["exposure-aperture"],
                      app.buttons["exposure-shutter"], app.buttons["camera.zoom"]]
         app.staticTexts["mode-A"].tap()
         app.buttons["exposure-aperture"].tap()
@@ -596,7 +596,7 @@ extension CaptureTests {
             screenshot.name = "Landscape \(i)"
             screenshot.lifetime = .keepAlways
             add(screenshot)
-            for control in ["aperture", "shutter"] {
+            for control in ["aperture", "wb", "shutter"] {
                 XCTAssertTrue(app.buttons["exposure-" + control].isHittable)
             }
 
@@ -614,6 +614,13 @@ extension CaptureTests {
             app.buttons["ƒ4.0"].tap()
             app.buttons["exposure-aperture"].tap()
             XCTAssertFalse(app.buttons["exposure-iso"].exists)
+            let wb = app.buttons["exposure-wb"]
+            wb.tap()
+            app.buttons["6000K"].tap()
+            XCTAssertTrue(wb.label.contains("6000K"))
+            app.buttons["자동"].tap()
+            XCTAssertTrue(wb.label.contains("AUTO"))
+            wb.tap()
             app.buttons["camera.zoom.2.5×"].tap()
             app.buttons["camera.zoom"].tap()
             preview.coordinate(withNormalizedOffset: CGVector(dx: 0.38, dy: 0.52)).tap()
@@ -768,6 +775,7 @@ extension CaptureTests {
         openCameraIfNeeded(app)
 
         let cases: [(String, String, String)] = [
+            ("wb", "5500K", "AUTO 기준 5500K"),
             ("aperture", "ƒ16.0", "AUTO 기준 ƒ16.0"),
             ("shutter", "1/125", "AUTO 기준 1/125")
         ]
@@ -994,6 +1002,67 @@ extension CaptureTests {
         saved.tap()
         XCTAssertTrue(app.navigationBars["보관함 · \(count + 1)"].waitForExistence(timeout: 5))
         XCTAssertFalse(readout.exists)
+    }
+}
+#endif
+
+#if targetEnvironment(simulator)
+extension CaptureTests {
+    func testWhiteBalance() throws {
+        let app = XCUIApplication()
+        app.launch()
+        openCameraIfNeeded(app)
+        let wb = app.buttons["exposure-wb"]
+        XCTAssertLessThan(app.buttons["exposure-aperture"].frame.midX, wb.frame.midX)
+        XCTAssertLessThan(wb.frame.midX, app.buttons["exposure-shutter"].frame.midX)
+        XCTAssertTrue(wb.label.contains("AUTO"))
+        let preview = app.otherElements["focus-preview"]
+        func warmth() throws -> Int {
+            let image = try XCTUnwrap(preview.screenshot().image.cgImage)
+            let crop = try XCTUnwrap(image.cropping(to: CGRect(x: image.width/8, y: image.height/3,
+                                                              width: image.width/4, height: image.height/4)))
+            let ctx = try XCTUnwrap(CGContext(data:nil,width:16,height:16,bitsPerComponent:8,bytesPerRow:64,
+                                               space:CGColorSpaceCreateDeviceRGB(),
+                                               bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue))
+            ctx.draw(crop, in: CGRect(x:0,y:0,width:16,height:16))
+            let bytes = try XCTUnwrap(ctx.data).assumingMemoryBound(to:UInt8.self)
+            return stride(from:0,to:1024,by:4).reduce(0) { $0 + Int(bytes[$1]) - Int(bytes[$1+2]) }
+        }
+        let base = try warmth()
+        func waitForColor(warmer: Bool) throws {
+            let changed = NSPredicate { _, _ in
+                guard let current = try? warmth() else { return false }
+                return warmer ? current > base + 256 : current < base - 256
+            }
+            let result = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: changed, object: nil)], timeout: 6)
+            let measured = try warmth()
+            XCTAssertEqual(result, .completed, "WB baseline \(base), measured \(measured)")
+        }
+        wb.tap()
+        app.buttons["5000K"].tap()
+        wb.tap()
+        XCTAssertTrue(wb.label.contains("5000K"))
+        try waitForColor(warmer: false)
+        wb.tap()
+        app.buttons["5500K"].tap()
+        app.buttons["6000K"].tap()
+        wb.tap()
+        try waitForColor(warmer: true)
+        app.staticTexts["mode-A"].tap()
+        XCTAssertTrue(wb.label.contains("6000K"))
+        wb.tap()
+        app.buttons["자동"].tap()
+        XCTAssertTrue(wb.label.contains("AUTO"))
+        XCTAssertEqual(app.staticTexts["exposureMode"].label, "A")
+        app.buttons["6000K"].tap()
+        wb.tap()
+        let album = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '보관함 '")).firstMatch
+        let before = album.label
+        app.buttons["촬영"].tap()
+        let saved = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label != %@", before), object: album)
+        XCTAssertEqual(XCTWaiter.wait(for: [saved], timeout: 8), .completed)
+        app.buttons["전체 자동"].tap()
+        XCTAssertTrue(wb.label.contains("AUTO"))
     }
 }
 #endif
