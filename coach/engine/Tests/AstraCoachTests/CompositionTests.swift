@@ -146,3 +146,21 @@ extension CompositionTests {
     }
 }
 #endif
+
+extension CompositionTests {
+    func testDisplayContourPreservesNotchAndRejectsMissingEdges() {
+        let shape = [CGPoint.zero, CGPoint(x: 50,y: 1), CGPoint(x: 100,y: 0),
+                     CGPoint(x: 100,y: 100), CGPoint(x: 50,y: 55), CGPoint(x: 0,y: 100)]
+        let display = Guide.displayContour(shape)
+        XCTAssertEqual(display.count, 5)
+        XCTAssertTrue(display.contains(shape[4]))
+        XCTAssertFalse(display.contains(shape[1]))
+        XCTAssertTrue(Guide.displayContour([]).isEmpty)
+        XCTAssertTrue(Guide.displayContour([.zero, CGPoint(x:1,y:1), CGPoint(x:2,y:2)]).isEmpty)
+        let circle = (0..<120).map { i -> CGPoint in
+            let angle = Double(i) * .pi / 60
+            return CGPoint(x: cos(angle), y: sin(angle))
+        }
+        XCTAssertTrue((5...14).contains(Guide.displayContour(circle).count))
+    }
+}
