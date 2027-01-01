@@ -184,74 +184,35 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
     private var restoreFocus: DispatchWorkItem?
     private var focusPending = false
 
-    @Published private(set) var holdID: UUID?
+    @Published private(set) var autoShutter = true
     @Published private(set) var remaining: Int?
-    @Published private(set) var waitingForStillness = false
-    private var simulation: Task<Void,Never>?
+    @Published private(set) var needsNewSubject = false
+    private var gate = SteadyShutter()
 
     func cancelHold() {
-        guard holdID != nil else { return }
-        holdID = nil
-        remaining = nil
-        waitingForStillness = false
-        simulation?.cancel()
-        simulation = nil
-        coaching.stopHold()
+        gate = SteadyShutter()
+        if remaining != nil { remaining = nil }
     }
 
-    func toggleHold(exposure: ExposureSettings) {
-        if holdID != nil { cancelHold(); return }
-        guard state == .ready, !busy else { return }
-        exposureNotice = nil
-        let id = UUID()
-        holdID = id
-        if focusPoint != nil && !focusPending {
-            beginHold(id, sensor: sensorCenter, settings: exposure)
+    func toggleHold() {
+        cancelHold()
+        autoShutter.toggle()
+        needsNewSubject = false
+    }
+
+    func framingSample(at time: Double, point: CGPoint, settled: Bool, rate: Double, exposure: ExposureSettings) {
+        guard state == .ready, !busy, !focusPending, autoShutter, !needsNewSubject,
+              ProcessInfo.processInfo.systemUptime - time < 0.35,
+              UIApplication.shared.applicationState == .active else { cancelHold(); return }
+        switch gate.sample(at: time, point: point, settled: settled, rotationRate: rate) {
+        case .waiting, .cancel: cancelHold()
+        case .countdown(let seconds):
+            if remaining != seconds { remaining = seconds }
+        case .fire: shoot(exposure: exposure)
         }
     }
 
-    private func beginHold(_ id: UUID, sensor: CGPoint, settings: ExposureSettings) {
-        waitingForStillness = true
-        let receive: (SteadyShutter.Step, Double) -> Void = { [weak self] step, time in
-            DispatchQueue.main.async {
-                guard let self, self.holdID == id, self.state == .ready, !self.busy else { return }
-                guard ProcessInfo.processInfo.systemUptime-time < 0.35 else { self.cancelHold(); return }
-                switch step {
-                case .waiting:
-                    if self.remaining != nil { self.remaining = nil }
-                case .countdown(let n):
-                    if self.remaining != n { self.remaining = n }
-                case .cancel:
-                    self.cancelHold()
-                    self.exposureNotice = "추적이 끊겨 자동 촬영을 취소했어요."
-                case .fire:
-                    self.cancelHold()
-                    guard UIApplication.shared.applicationState == .active else { return }
-                    self.shoot(exposure: settings)
-                }
-            }
-        }
-        #if targetEnvironment(simulator)
-        simulation = Task {
-            var gate = SteadyShutter()
-            while !Task.isCancelled {
-                let now = ProcessInfo.processInfo.systemUptime
-                receive(gate.sample(at: now, point: sensor, settled: true, rotationRate: 0), now)
-                try? await Task.sleep(nanoseconds: 100_000_000)
-            }
-        }
-        #else
-        queue.async { [self] in
-            guard let device = (session.inputs.first as? AVCaptureDeviceInput)?.device else { return }
-            DispatchQueue.main.async {
-                guard self.holdID == id else { return }
-                self.coaching.beginHold(sensor: sensor, device: device, receive: receive)
-            }
-        }
-        #endif
-    }
-
-    func focus(at point: CGPoint, in size: CGSize, exposure: ExposureSettings) {
+    func focus(at point: CGPoint, in size: CGSize) {
         guard state == .ready, !busy, size.width > 0, size.height > 0 else { return }
         #if targetEnvironment(simulator)
         let image = Self.sample(for: orientation).size
@@ -263,11 +224,8 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
         let sensor = layer.captureDevicePointConverted(fromLayerPoint: point)
         #endif
         guard (0...1).contains(sensor.x), (0...1).contains(sensor.y) else { return }
-        if holdID != nil {
-            cancelHold()
-            holdID = UUID()
-        }
-        let armed = holdID
+        cancelHold()
+        needsNewSubject = true
         focusRequest += 1
         focusPending = true
         let request = focusRequest
@@ -283,10 +241,7 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
                 focusPoint = applied ? point : nil
                 if applied { focusRevision += 1 }
                 focusUnavailable = !applied
-                if let armed, holdID == armed {
-                    if applied { beginHold(armed,sensor: sensor,settings: exposure) }
-                    else { cancelHold() }
-                }
+                if applied { needsNewSubject = false }
                 let restore = DispatchWorkItem { [weak self] in
                     guard let self, request == self.focusRequest else { return }
                     self.clearFocus(returningTo: sensor)
@@ -704,6 +659,7 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
         #if DEBUG
         shutterTime = .now
         #endif
+        needsNewSubject = true
         busy = true
         exposureNotice = nil
         let captureOrientation = orientation
@@ -1102,7 +1058,7 @@ struct FocusPreview: View {
             .clipped()
             .contentShape(Rectangle())
             .simultaneousGesture(SpatialTapGesture().onEnded { tap in
-                camera.focus(at: tap.location, in: geometry.size, exposure: exposure)
+                camera.focus(at: tap.location, in: geometry.size)
             })
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("focus-preview")
@@ -1237,6 +1193,44 @@ private struct ComparisonImage: View {
     }
 }
 
+private struct CountdownOverlay: View {
+    let seconds: Int
+    let rotation: Angle
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var start = Date()
+
+    private var corner: Alignment {
+        if rotation.degrees > 0 { return .bottomTrailing }
+        if rotation.degrees < 0 { return .topLeading }
+        return .topTrailing
+    }
+
+    var body: some View {
+        ZStack {
+            TimelineView(.animation(minimumInterval: 1.0/30, paused: reduceMotion)) { tick in
+                let t = tick.date.timeIntervalSince(start).truncatingRemainder(dividingBy: 1)
+                let first = exp(-pow((t-0.10)/0.085,2))
+                let second = exp(-pow((t-0.34)/0.10,2))
+                let pulse = reduceMotion ? 0.75 : 0.28 + 0.70 * first + 0.45 * second
+                RoundedRectangle(cornerRadius: 40, style: .continuous)
+                    .strokeBorder(Color.mint.opacity(pulse), lineWidth: 2.5)
+                    .shadow(color: .mint.opacity(pulse*0.65),radius: 4)
+            }
+            .ignoresSafeArea()
+            .accessibilityHidden(true)
+            Text("\(seconds)")
+                .font(.system(size: 25,weight: .bold,design: .rounded).monospacedDigit())
+                .foregroundStyle(.black).frame(width: 38,height: 38)
+                .background(.mint,in: Circle()).rotationEffect(rotation)
+                .accessibilityIdentifier("steady-status")
+                .accessibilityValue("자동 촬영까지 \(seconds)초")
+                .padding(.horizontal,10)
+                .padding(.vertical,4)
+                .frame(maxWidth: .infinity,maxHeight: .infinity,alignment: corner)
+        }
+    }
+}
+
 struct CameraScreen: View {
     @State private var exposure = ExposureSettings()
     @State private var selectedControl: ExposureControl?
@@ -1325,18 +1319,7 @@ struct CameraScreen: View {
                 case .ready:
                     FocusPreview(camera: camera, exposure: $exposure, selected: $selectedControl)
                         .overlay {
-                            if camera.holdID != nil {
-                                let status = camera.remaining.map { "\($0)초 후 촬영" } ??
-                                    (camera.waitingForStillness ? "구도를 유지하세요" : "피사체를 탭하세요")
-                                Text(status).font(.headline.monospacedDigit()).foregroundStyle(.yellow)
-                                    .padding(.horizontal,14).padding(.vertical,7)
-                                    .background(.black.opacity(0.72),in: Capsule())
-                                    .rotationEffect(rotation)
-                                    .offset(x: rotation.degrees == 0 ? 0 : (rotation.degrees > 0 ? -78 : 78),
-                                            y: rotation.degrees == 0 ? 82 : 0)
-                                    .allowsHitTesting(false)
-                                    .accessibilityIdentifier("steady-status")
-                            } else if let notice = camera.exposureNotice {
+                            if let notice = camera.exposureNotice {
                                 Text(notice).font(.caption.bold()).padding(6)
                                     .background(.black.opacity(0.55), in: Capsule())
                                     .rotationEffect(rotation).allowsHitTesting(false)
@@ -1401,11 +1384,12 @@ struct CameraScreen: View {
     }
 
     private var holdButton: some View {
-        let armed = camera.holdID != nil
-        return Button { camera.toggleHold(exposure: exposure) } label: {
+        let armed = camera.autoShutter
+        let counting = camera.remaining != nil
+        return Button { camera.toggleHold() } label: {
             VStack(spacing: 1) {
-                Image(systemName: armed ? "xmark" : "timer").font(.system(size: 17,weight: .semibold))
-                Text(armed ? "취소" : "3초").font(.caption2.bold())
+                Image(systemName: counting ? "xmark" : "timer").font(.system(size: 17,weight: .semibold))
+                Text(counting ? "취소" : "3초").font(.caption2.bold())
             }
             .frame(width: 44,height: 44)
             .foregroundStyle(armed ? Color.black : .white)
@@ -1413,7 +1397,7 @@ struct CameraScreen: View {
             .rotationEffect(rotation)
         }
         .accessibilityIdentifier("steady-shutter")
-        .accessibilityLabel(armed ? "자동 촬영 취소" : "초점 고정 후 3초 자동 촬영")
+        .accessibilityLabel(armed ? "구도 자동 촬영 끄기" : "구도 자동 촬영 켜기")
         .accessibilityValue(armed ? "켜짐" : "꺼짐")
         .disabled(camera.state != .ready || camera.busy)
     }
@@ -1463,10 +1447,11 @@ struct CameraScreen: View {
         .onChange(of: exposure) { _ in camera.cancelHold() }
         .onChange(of: selectedControl) { if $0 != nil { camera.cancelHold() } }
         .onChange(of: camera.zoomFactor) { _ in camera.cancelHold() }
-        .task(id: camera.holdID) {
-            guard let id = camera.holdID else { return }
-            try? await Task.sleep(nanoseconds: 15_000_000_000)
-            if !Task.isCancelled && camera.holdID == id { camera.cancelHold() }
+        .overlay {
+            if let seconds = camera.remaining {
+                CountdownOverlay(seconds: seconds, rotation: rotation)
+                    .allowsHitTesting(false)
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIDevice.orientationDidChangeNotification)) { _ in
             camera.rotate(to: UIDevice.current.orientation)

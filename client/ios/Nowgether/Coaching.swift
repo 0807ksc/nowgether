@@ -12,6 +12,9 @@ struct CoachingAdvice {
     let anchor: CGPoint
     let tracking: Bool
     var tilt: Double? = nil
+    var frameTime: Double?
+    var rotationRate: Double = 0
+    var settled = false
 }
 
 final class CoachingMeter: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, AVCaptureDepthDataOutputDelegate {
@@ -23,40 +26,6 @@ final class CoachingMeter: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     private var latestMessage = ""
     private var latestTarget: CGPoint?
     private var tracker: SubjectTrack?
-    private let holdMotion = CMMotionManager()
-    private var holdSample: ((CVPixelBuffer, Double) -> Void)?
-    private var holdTime = -Double.infinity
-
-    func stopHold() {
-        queue.async { [self] in
-            holdSample = nil
-            holdMotion.stopGyroUpdates()
-        }
-    }
-
-    // Independent of the coaching toggle and of the smoothed display coordinates.
-    func beginHold(sensor: CGPoint, device: AVCaptureDevice, receive: @escaping (SteadyShutter.Step, Double) -> Void) {
-        queue.async { [self] in
-            let tracker = SubjectTrack(seed: sensor)
-            var gate = SteadyShutter()
-            let began = ProcessInfo.processInfo.systemUptime
-            holdTime = began
-            if holdMotion.isGyroAvailable {
-                holdMotion.gyroUpdateInterval = 1.0 / 30
-                holdMotion.startGyroUpdates()
-            }
-            holdSample = { [weak self] pixels, time in
-                guard let self else { return }
-                let rate = self.holdMotion.gyroData?.rotationRate
-                let speed = rate.map { sqrt($0.x*$0.x + $0.y*$0.y + $0.z*$0.z) } ?? 0
-                let settled = time-began >= 0.35 && !device.isAdjustingFocus && !device.isAdjustingExposure
-                let position = tracker.next(pixels)
-                let step = gate.sample(at: time, point: position, settled: settled, rotationRate: speed)
-                receive(step,time)
-            }
-        }
-    }
-
     private var lastTrackTime = 0.0
     private var lastGoodTrack = -Double.infinity
     private var trackedPoint = CGPoint(x: 0.5, y: 0.5)
@@ -263,10 +232,6 @@ final class CoachingMeter: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     func captureOutput(_ output: AVCaptureOutput, didOutput buffer: CMSampleBuffer, from connection: AVCaptureConnection) {
         guard let pixels = CMSampleBufferGetImageBuffer(buffer) else { return }
         let now = ProcessInfo.processInfo.systemUptime
-        if let holdSample, now-holdTime >= 0.09 {
-            holdTime = now
-            holdSample(pixels,now)
-        }
         detect(pixels, now: now)
         if adviceHandler != nil && now - lastTrackTime >= 1.0 / 10 {
             lastTrackTime = now
@@ -281,8 +246,13 @@ final class CoachingMeter: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
                     tracking = false
                 }
             }
+            let rate = motion.gyroData?.rotationRate
+            let speed = rate.map { sqrt($0.x*$0.x + $0.y*$0.y + $0.z*$0.z) } ?? 0
+            let settled = lastGoodTrack == now && lens?.isAdjustingFocus == false && lens?.isAdjustingExposure == false
             adviceHandler?(CoachingAdvice(message: latestMessage, target: latestTarget,
-                                          anchor: trackedPoint, tracking: tracking, tilt: motion.deviceMotion.flatMap { Guide.tilt(x: $0.gravity.x, y: $0.gravity.y) }))
+                anchor: trackedPoint, tracking: tracking,
+                tilt: motion.deviceMotion.flatMap { Guide.tilt(x: $0.gravity.x, y: $0.gravity.y) },
+                frameTime: now, rotationRate: speed, settled: settled))
         }
         if let preview {
             let time = ProcessInfo.processInfo.systemUptime
@@ -409,10 +379,14 @@ struct CoachingOverlay: View {
     @State private var tilt: Double?
     @State private var silhouette = [CGPoint]()
     @State private var extent = CGSize.zero
-    @State private var lastSuccess = -Double.infinity
     @State private var aligned = false
     @State private var automatic = false
     @State private var analysisSize = CGSize.zero
+
+    private var readyToCount: Bool {
+        enabled && lesson == .frame && aligned && trackingActive && camera.autoShutter &&
+            !camera.needsNewSubject && !camera.busy && camera.state == .ready
+    }
 
     private var stageTitle: String {
         guard lesson == .frame, !options.isEmpty else { return lesson.rawValue }
@@ -422,6 +396,7 @@ struct CoachingOverlay: View {
 
     private func cycle(_ step: Int) {
         guard lesson == .frame, options.count > 1, let point = trackedAnchor else { return }
+        camera.cancelHold()
         choice = (choice + step + options.count) % options.count
         aligned = false
         place(point)
@@ -433,13 +408,7 @@ struct CoachingOverlay: View {
         let p = CGPoint(x: point.x / analysisSize.width, y: point.y / analysisSize.height)
         trackedAnchor = point
         guideOrigin = point
-        let wasAligned = aligned
         aligned = option.aligned(p, wasAligned: aligned)
-        let now = ProcessInfo.processInfo.systemUptime
-        if aligned && !wasAligned && now - lastSuccess > 2 {
-            lastSuccess = now
-            UINotificationFeedbackGenerator().notificationOccurred(.success)
-        }
         guideTarget = aligned ? nil : option.target
         if aligned {
             hint = "구도 위치 일치 ✓"
@@ -633,6 +602,18 @@ struct CoachingOverlay: View {
                    alignment: rotation != .zero ? .center : (lowerGuide ? .bottomTrailing : .topTrailing))
             .frame(maxWidth: .infinity, maxHeight: .infinity,
                    alignment: rotation.degrees < 0 ? .topLeading : .topTrailing)
+            .onChange(of: readyToCount) { if !$0 { camera.cancelHold() } }
+            #if targetEnvironment(simulator)
+            .task(id: readyToCount ? ticket : nil) {
+                guard readyToCount else { return }
+                let current = ticket
+                while !Task.isCancelled && current == ticket && readyToCount {
+                    camera.framingSample(at: ProcessInfo.processInfo.systemUptime, point: .zero,
+                                         settled: true, rate: 0, exposure: exposure)
+                    try? await Task.sleep(nanoseconds: 100_000_000)
+                }
+            }
+            #endif
             .onAppear { search(geometry.size) }
             .onChange(of: lesson) { _ in search(geometry.size) }
             .onChange(of: selected) { control in if control != nil { page = .frame } }
@@ -652,6 +633,7 @@ struct CoachingOverlay: View {
     }
 
     private func clear() {
+        camera.cancelHold()
         ticket = UUID()
         tilt = nil
         silhouette = []
@@ -693,7 +675,9 @@ struct CoachingOverlay: View {
         guard !ProcessInfo.processInfo.arguments.contains("-noCoachAnalysis") else { return }
         #endif
         if automatic { trackingActive = true; return }
+        trackingActive = true
         let decision = Astra.decide(CoachingMeter.scene(point: normalized, stable: 3))
+        aligned = decision.action != .frameThirds
         if decision.action == .frameThirds, let x = decision.target?.x, let y = decision.target?.y {
             guideTarget = CGPoint(x: x, y: y)
             hint = "화살표를 따라 피사체를 원에 맞추세요."
@@ -707,6 +691,16 @@ struct CoachingOverlay: View {
                               biasLocked: exposure.bias != nil) { advice in
             DispatchQueue.main.async {
                 guard ticket == current else { return }
+                defer {
+                    if let time = advice.frameTime {
+                        if readyToCount {
+                            camera.framingSample(at: time, point: advice.anchor, settled: advice.settled,
+                                                 rate: advice.rotationRate, exposure: exposure)
+                        } else {
+                            camera.cancelHold()
+                        }
+                    }
+                }
                 let roll = motion.level(advice.tilt)
                 withAnimation(.linear(duration: 0.1)) { tilt = roll }
                 trackingActive = advice.tracking
@@ -740,6 +734,7 @@ struct CoachingOverlay: View {
                         guard let x = target.x, let y = target.y else { return nil }
                         return CGPoint(x: x, y: y)
                     }
+                    aligned = guideTarget == nil && advice.tracking
                     hint = guideTarget == nil ? "" : "화살표를 따라 피사체를 원에 맞추세요."
                 } else {
                     trackedAnchor = point
