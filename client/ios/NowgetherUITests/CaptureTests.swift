@@ -20,6 +20,45 @@ final class CaptureTests: XCTestCase {
     }
 
     #if targetEnvironment(simulator)
+    func testSteadyShutter() throws {
+        let app = XCUIApplication()
+        app.launch()
+        openCameraIfNeeded(app)
+        let timer = app.buttons["steady-shutter"]
+        let status = app.staticTexts["steady-status"]
+        let preview = app.otherElements["focus-preview"]
+        let album = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '보관함 '")).firstMatch
+        let count = try XCTUnwrap(Int(album.label.split(separator: " ").last.map(String.init) ?? ""))
+        XCTAssertEqual(timer.value as? String, "꺼짐")
+        timer.tap()
+        XCTAssertEqual(status.label,"피사체를 탭하세요")
+        preview.tap()
+        XCTAssertTrue(app.staticTexts["steady-status"].waitForExistence(timeout: 1))
+        XCTAssertTrue(status.label.contains("초 후 촬영"),status.label)
+        timer.tap()
+        XCTAssertFalse(status.exists)
+        timer.tap()
+        preview.tap()
+        let counting = NSPredicate(format: "label CONTAINS '초 후 촬영'")
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: counting, object: status)],
+                                      timeout: 2), .completed)
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.name = "AutomaticCompositionTimer"
+        shot.lifetime = .keepAlways
+        add(shot)
+        let saved = app.buttons["보관함 \(count+1)"]
+        XCTAssertTrue(saved.waitForExistence(timeout: 9))
+        XCTAssertEqual(timer.value as? String, "꺼짐")
+        XCTAssertFalse(status.exists)
+        sleep(4)
+        XCTAssertTrue(saved.exists)
+        timer.tap()
+        preview.tap()
+        app.buttons["촬영"].tap()
+        XCTAssertTrue(app.buttons["보관함 \(count+2)"].waitForExistence(timeout: 8))
+        XCTAssertEqual(timer.value as? String, "꺼짐")
+    }
+
     func testCompositionIndicators() {
         let app = XCUIApplication()
         app.launchArguments = ["-guideFixture"]

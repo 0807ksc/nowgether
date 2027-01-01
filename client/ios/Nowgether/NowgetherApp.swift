@@ -1,3 +1,4 @@
+import struct AstraCoach.SteadyShutter
 import struct AstraCoach.DepthGrid
 import Photos
 import SwiftUI
@@ -171,6 +172,7 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
         }
         guard next != orientation else { return }
         // The preview and all touch targets stay in the phone's physical coordinates.
+        cancelHold()
         orientation = next
     }
 
@@ -182,7 +184,74 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
     private var restoreFocus: DispatchWorkItem?
     private var focusPending = false
 
-    func focus(at point: CGPoint, in size: CGSize) {
+    @Published private(set) var holdID: UUID?
+    @Published private(set) var remaining: Int?
+    @Published private(set) var waitingForStillness = false
+    private var simulation: Task<Void,Never>?
+
+    func cancelHold() {
+        guard holdID != nil else { return }
+        holdID = nil
+        remaining = nil
+        waitingForStillness = false
+        simulation?.cancel()
+        simulation = nil
+        coaching.stopHold()
+    }
+
+    func toggleHold(exposure: ExposureSettings) {
+        if holdID != nil { cancelHold(); return }
+        guard state == .ready, !busy else { return }
+        exposureNotice = nil
+        let id = UUID()
+        holdID = id
+        if focusPoint != nil && !focusPending {
+            beginHold(id, sensor: sensorCenter, settings: exposure)
+        }
+    }
+
+    private func beginHold(_ id: UUID, sensor: CGPoint, settings: ExposureSettings) {
+        waitingForStillness = true
+        let receive: (SteadyShutter.Step, Double) -> Void = { [weak self] step, time in
+            DispatchQueue.main.async {
+                guard let self, self.holdID == id, self.state == .ready, !self.busy else { return }
+                guard ProcessInfo.processInfo.systemUptime-time < 0.35 else { self.cancelHold(); return }
+                switch step {
+                case .waiting:
+                    if self.remaining != nil { self.remaining = nil }
+                case .countdown(let n):
+                    if self.remaining != n { self.remaining = n }
+                case .cancel:
+                    self.cancelHold()
+                    self.exposureNotice = "추적이 끊겨 자동 촬영을 취소했어요."
+                case .fire:
+                    self.cancelHold()
+                    guard UIApplication.shared.applicationState == .active else { return }
+                    self.shoot(exposure: settings)
+                }
+            }
+        }
+        #if targetEnvironment(simulator)
+        simulation = Task {
+            var gate = SteadyShutter()
+            while !Task.isCancelled {
+                let now = ProcessInfo.processInfo.systemUptime
+                receive(gate.sample(at: now, point: sensor, settled: true, rotationRate: 0), now)
+                try? await Task.sleep(nanoseconds: 100_000_000)
+            }
+        }
+        #else
+        queue.async { [self] in
+            guard let device = (session.inputs.first as? AVCaptureDeviceInput)?.device else { return }
+            DispatchQueue.main.async {
+                guard self.holdID == id else { return }
+                self.coaching.beginHold(sensor: sensor, device: device, receive: receive)
+            }
+        }
+        #endif
+    }
+
+    func focus(at point: CGPoint, in size: CGSize, exposure: ExposureSettings) {
         guard state == .ready, !busy, size.width > 0, size.height > 0 else { return }
         #if targetEnvironment(simulator)
         let image = Self.sample(for: orientation).size
@@ -194,6 +263,11 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
         let sensor = layer.captureDevicePointConverted(fromLayerPoint: point)
         #endif
         guard (0...1).contains(sensor.x), (0...1).contains(sensor.y) else { return }
+        if holdID != nil {
+            cancelHold()
+            holdID = UUID()
+        }
+        let armed = holdID
         focusRequest += 1
         focusPending = true
         let request = focusRequest
@@ -209,6 +283,10 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
                 focusPoint = applied ? point : nil
                 if applied { focusRevision += 1 }
                 focusUnavailable = !applied
+                if let armed, holdID == armed {
+                    if applied { beginHold(armed,sensor: sensor,settings: exposure) }
+                    else { cancelHold() }
+                }
                 let restore = DispatchWorkItem { [weak self] in
                     guard let self, request == self.focusRequest else { return }
                     self.clearFocus(returningTo: sensor)
@@ -341,6 +419,7 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
     }
 
     func interruptionBegan() {
+        cancelHold()
         guard active, state == .ready || state == .starting else { return }
         attempt += 1
         clearFocus()
@@ -349,6 +428,7 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
     }
 
     func sessionFailed() {
+        cancelHold()
         clearFocus()
         // A runtime failure can end a capture without a usable photo. Ignore
         // late callbacks for that request while allowing committed saves to finish.
@@ -366,6 +446,7 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
     }
 
     func pause() {
+        cancelHold()
         clearFocus()
         active = false
         state = .idle
@@ -373,6 +454,7 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
     }
 
     func updatePinch(_ scale: CGFloat?) {
+        if scale != nil { cancelHold() }
         guard state == .ready, scale == nil || !busy else { return }
         let ticket = attempt
         queue.async { [self] in
@@ -498,6 +580,7 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
     }
 
     func selectZoom(_ factor: CGFloat) {
+        cancelHold()
         guard state == .ready, !busy else { return }
         let ticket = attempt
         queue.async { [self] in
@@ -616,6 +699,7 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
     #endif
 
     func shoot(exposure: ExposureSettings) {
+        cancelHold()
         guard !busy, state == .ready else { return }
         #if DEBUG
         shutterTime = .now
@@ -1007,6 +1091,7 @@ struct FocusPreview: View {
                         .accessibilityElement()
                         .accessibilityLabel("초점 지점")
                         .accessibilityIdentifier("focus-marker")
+                        .allowsHitTesting(false)
                 } else if camera.focusUnavailable {
                     Text("초점을 조절할 수 없어요.")
                         .padding(10)
@@ -1017,7 +1102,7 @@ struct FocusPreview: View {
             .clipped()
             .contentShape(Rectangle())
             .simultaneousGesture(SpatialTapGesture().onEnded { tap in
-                camera.focus(at: tap.location, in: geometry.size)
+                camera.focus(at: tap.location, in: geometry.size, exposure: exposure)
             })
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("focus-preview")
@@ -1240,7 +1325,18 @@ struct CameraScreen: View {
                 case .ready:
                     FocusPreview(camera: camera, exposure: $exposure, selected: $selectedControl)
                         .overlay {
-                            if let notice = camera.exposureNotice {
+                            if camera.holdID != nil {
+                                let status = camera.remaining.map { "\($0)초 후 촬영" } ??
+                                    (camera.waitingForStillness ? "구도를 유지하세요" : "피사체를 탭하세요")
+                                Text(status).font(.headline.monospacedDigit()).foregroundStyle(.yellow)
+                                    .padding(.horizontal,14).padding(.vertical,7)
+                                    .background(.black.opacity(0.72),in: Capsule())
+                                    .rotationEffect(rotation)
+                                    .offset(x: rotation.degrees == 0 ? 0 : (rotation.degrees > 0 ? -78 : 78),
+                                            y: rotation.degrees == 0 ? 82 : 0)
+                                    .allowsHitTesting(false)
+                                    .accessibilityIdentifier("steady-status")
+                            } else if let notice = camera.exposureNotice {
                                 Text(notice).font(.caption.bold()).padding(6)
                                     .background(.black.opacity(0.55), in: Capsule())
                                     .rotationEffect(rotation).allowsHitTesting(false)
@@ -1304,9 +1400,27 @@ struct CameraScreen: View {
         }
     }
 
+    private var holdButton: some View {
+        let armed = camera.holdID != nil
+        return Button { camera.toggleHold(exposure: exposure) } label: {
+            VStack(spacing: 1) {
+                Image(systemName: armed ? "xmark" : "timer").font(.system(size: 17,weight: .semibold))
+                Text(armed ? "취소" : "3초").font(.caption2.bold())
+            }
+            .frame(width: 44,height: 44)
+            .foregroundStyle(armed ? Color.black : .white)
+            .background(armed ? Color.yellow : .white.opacity(0.12), in: Circle())
+            .rotationEffect(rotation)
+        }
+        .accessibilityIdentifier("steady-shutter")
+        .accessibilityLabel(armed ? "자동 촬영 취소" : "초점 고정 후 3초 자동 촬영")
+        .accessibilityValue(armed ? "켜짐" : "꺼짐")
+        .disabled(camera.state != .ready || camera.busy)
+    }
+
     private var captureBar: some View {
         HStack {
-            Button { album = true } label: {
+            Button { camera.cancelHold(); album = true } label: {
                 Group {
                     if let shot = camera.shots.first {
                         ComparisonImage(shot: shot, compact: true).rotationEffect(rotation).accessibilityHidden(true)
@@ -1323,11 +1437,11 @@ struct CameraScreen: View {
                 Circle().fill(.white).frame(width: 64, height: 64).padding(5).overlay(Circle().stroke(.white, lineWidth: 2))
             }.accessibilityLabel("촬영").disabled(camera.state != .ready || camera.busy)
                 .opacity(camera.state == .ready && !camera.busy ? 1 : 0.35)
-            Spacer()
+            Spacer().overlay { holdButton }
             Group {
                 if camera.busy { ProgressView().accessibilityLabel("저장 중") }
                 else {
-                    Button { exposure = ExposureSettings(); selectedControl = nil } label: {
+                    Button { camera.cancelHold(); exposure = ExposureSettings(); selectedControl = nil } label: {
                         Image(systemName: "arrow.counterclockwise")
                             .rotationEffect(rotation)
                             .font(.title3).frame(width: 48, height: 48)
@@ -1346,6 +1460,14 @@ struct CameraScreen: View {
             captureBar
         }
         .environment(\.controlAngle, rotation)
+        .onChange(of: exposure) { _ in camera.cancelHold() }
+        .onChange(of: selectedControl) { if $0 != nil { camera.cancelHold() } }
+        .onChange(of: camera.zoomFactor) { _ in camera.cancelHold() }
+        .task(id: camera.holdID) {
+            guard let id = camera.holdID else { return }
+            try? await Task.sleep(nanoseconds: 15_000_000_000)
+            if !Task.isCancelled && camera.holdID == id { camera.cancelHold() }
+        }
         .onReceive(NotificationCenter.default.publisher(for: UIDevice.orientationDidChangeNotification)) { _ in
             camera.rotate(to: UIDevice.current.orientation)
         }
@@ -1364,7 +1486,7 @@ struct CameraScreen: View {
             // Queue library validation after session startup, never ahead of it.
             camera.refresh()
         }
-        .onDisappear { UIDevice.current.endGeneratingDeviceOrientationNotifications() }
+        .onDisappear { camera.cancelHold(); UIDevice.current.endGeneratingDeviceOrientationNotifications() }
         .onChange(of: phase) { value in
             if value == .active && entered && !album { camera.resume() }
             else if value != .active { camera.pause() }
