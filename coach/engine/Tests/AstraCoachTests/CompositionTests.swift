@@ -85,7 +85,9 @@ final class CompositionTests: XCTestCase {
         let p = CGPoint(x: first.target.x + 0.05, y: first.target.y)
         XCTAssertFalse(first.aligned(p, wasAligned: false))
         XCTAssertTrue(first.aligned(p, wasAligned: true))
-        XCTAssertEqual(Framing.recommend(CGRect(x: 0.18, y: 0.15, width: 0.2, height: 0.2)).first?.name, "삼분할")
+        let ranked = Framing.recommend(CGRect(x: 0.18, y: 0.15, width: 0.2, height: 0.2))
+        XCTAssertEqual(ranked.first?.name, "삼분할")
+        XCTAssertTrue(ranked.contains { $0.name == "중앙" })
     }
 
     func testContrastRejectsBlankAndFollowsSubject() throws {

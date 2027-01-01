@@ -27,8 +27,7 @@ public struct Framing: Equatable, Sendable {
         add("좌우 여백", x, 0.5, 0.16 + (box.height - box.width) * 0.4)
         add("상하 여백", 0.5, y, 0.16 + (box.width - box.height) * 0.4)
         ranked.sort { $0.1 > $1.1 }
-        guard let best = ranked.first else { return [] }
-        return ranked.filter { best.1 - $0.1 <= 0.16 }.prefix(3).map { $0.0 }
+        return ranked.map { $0.0 }
     }
 
     public func aligned(_ point: CGPoint, wasAligned: Bool) -> Bool {

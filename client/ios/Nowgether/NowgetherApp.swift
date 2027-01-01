@@ -1004,6 +1004,7 @@ struct FocusPreview: View {
         let angle: Angle
     }
     @State private var sunPoint: CGPoint?
+    @State private var compositionStep = 0
     @GestureState private var pinchScale: CGFloat?
 
     private func brightnessPosition(_ point: CGPoint?, size: CGSize) -> CGPoint {
@@ -1078,6 +1079,14 @@ struct FocusPreview: View {
             .simultaneousGesture(SpatialTapGesture().onEnded { tap in
                 camera.focus(at: tap.location, in: geometry.size)
             })
+            .simultaneousGesture(DragGesture(minimumDistance: 36).onEnded { drag in
+                guard pinchScale == nil, selected == nil, !camera.busy else { return }
+                let v = drag.translation
+                let sign: CGFloat = controlAngle.degrees > 0 ? 1 : -1
+                let dx = controlAngle == .zero ? v.width : sign * v.height
+                let dy = controlAngle == .zero ? v.height : -sign * v.width
+                compositionStep += abs(dx) > abs(dy) ? (dx < 0 ? 1 : -1) : (dy > 0 ? 1 : -1)
+            })
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("focus-preview")
             .onChange(of: camera.focusPoint) { point in
@@ -1098,7 +1107,7 @@ struct FocusPreview: View {
                 }
             }
             .overlay(alignment: .top) {
-                CoachingOverlay(camera: camera, exposure: exposure, selected: $selected)
+                CoachingOverlay(camera: camera, exposure: exposure, selected: $selected, compositionStep: compositionStep)
             }
             // Both pinch contacts must share a recognizer, including the coach swipe area.
             .simultaneousGesture(
