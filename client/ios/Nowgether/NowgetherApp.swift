@@ -1301,6 +1301,7 @@ private struct CountdownOverlay: View {
 
 struct CameraScreen: View {
     @State private var exposure = ExposureSettings()
+    @State private var showingDetails = false
     @State private var selectedControl: ExposureControl?
 
     @StateObject private var camera = Camera()
@@ -1349,9 +1350,37 @@ struct CameraScreen: View {
 
     @ViewBuilder private var modes: some View {
         if let limits = camera.exposureCapabilities {
-            ModeSelector(limits: limits, reading: camera.meteredExposure, settings: $exposure, selected: $selectedControl)
-                .disabled(camera.busy)
-                .task(id: exposure) { await camera.meter(exposure, limits: limits) }
+            HStack(spacing: 4) {
+                if showingDetails {
+                    ModeSelector(limits: limits, reading: camera.meteredExposure,
+                                 settings: $exposure, selected: $selectedControl)
+                } else {
+                    Spacer()
+                    Text(exposure.mode).bold().foregroundStyle(.mint)
+                        .rotationEffect(rotation)
+                        .accessibilityIdentifier("capture-mode")
+                    if let kelvin = exposure.whiteBalance {
+                        Text(ExposureControl.wb.label(kelvin)).font(.caption.monospacedDigit())
+                            .rotationEffect(rotation)
+                    }
+                    Spacer()
+                }
+                Button {
+                    camera.cancelHold()
+                    selectedControl = nil
+                    showingDetails.toggle()
+                } label: {
+                    Image(systemName: showingDetails ? "xmark" : "slider.horizontal.3")
+                        .frame(width: 44, height: 44)
+                        .background(.white.opacity(0.12), in: Circle())
+                        .rotationEffect(rotation)
+                }
+                .accessibilityLabel(showingDetails ? "상세 조절 닫기" : "상세 조절")
+                .accessibilityIdentifier("capture-details")
+            }
+            .padding(.horizontal, 8)
+            .disabled(camera.busy)
+            .task(id: exposure) { await camera.meter(exposure, limits: limits) }
         } else {
             Text("nowgether").font(.title.bold())
         }
@@ -1441,9 +1470,9 @@ struct CameraScreen: View {
                 case .failed: Button("카메라 다시 열기") { camera.resume() }
                 }
             }
-            exposurePanel
-                .onChange(of: exposure) { _ in camera.clearExposureNotice() }
+            if showingDetails { exposurePanel }
         }
+        .onChange(of: exposure) { _ in camera.clearExposureNotice() }
     }
 
     @ViewBuilder private var exposurePanel: some View {

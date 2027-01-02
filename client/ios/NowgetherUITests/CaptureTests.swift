@@ -18,6 +18,33 @@ final class CaptureTests: XCTestCase {
         XCTAssertTrue(app.buttons["촬영"].waitForExistence(timeout: 5),
                       "The app should either offer camera entry or already show the capture screen")
     }
+    private func openDetails(_ app: XCUIApplication) {
+        let details = app.buttons["capture-details"]
+        XCTAssertTrue(details.waitForExistence(timeout: 8))
+        details.tap()
+        XCTAssertTrue(app.buttons["exposure-wb"].waitForExistence(timeout: 3))
+    }
+
+    func testCompactCameraAndDetails() {
+        let app = XCUIApplication()
+        app.launch()
+        openCameraIfNeeded(app)
+        let mode = app.staticTexts["capture-mode"]
+        XCTAssertTrue(mode.waitForExistence(timeout: 8))
+        XCTAssertEqual(mode.label, "AUTO")
+        XCTAssertFalse(app.buttons["exposure-wb"].exists)
+        openDetails(app)
+        app.staticTexts["mode-A"].tap()
+        app.buttons["exposure-aperture"].tap()
+        app.buttons["capture-details"].tap()
+        XCTAssertFalse(app.buttons["exposure-aperture"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["exposure-scale-aperture"].exists)
+        XCTAssertEqual(mode.label, "A")
+        XCTAssertTrue(app.buttons["촬영"].isEnabled)
+        app.buttons["전체 자동"].tap()
+        XCTAssertEqual(mode.label, "AUTO")
+    }
+
 
     #if targetEnvironment(simulator)
     func testSteadyShutter() throws {
@@ -231,6 +258,7 @@ final class CaptureTests: XCTestCase {
             app.launchArguments = unavailable ? ["-noCoachAnalysis"] : []
             app.launch()
             openCameraIfNeeded(app)
+            openDetails(app)
             let toggle = app.buttons["coach-toggle"]
             if toggle.value as? String == "꺼짐" { toggle.tap() }
             let locked = app.buttons["exposure-shutter"]
@@ -570,6 +598,7 @@ extension CaptureTests {
         let preview = app.otherElements["focus-preview"]
         let album = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '보관함 '")).firstMatch
         XCTAssertTrue(shutter.waitForExistence(timeout: 8))
+        openDetails(app)
         let initial = try XCTUnwrap(Int(album.label.split(separator: " ").last.map(String.init) ?? ""))
         let fixed = [shutter, album, app.buttons["exposure-wb"], app.buttons["전체 자동"], app.buttons["exposure-aperture"],
                      app.buttons["exposure-shutter"], app.buttons["camera.zoom"]]
@@ -684,6 +713,7 @@ extension CaptureTests {
         let app = XCUIApplication()
         app.launch()
         openCameraIfNeeded(app)
+        openDetails(app)
         let mode = app.staticTexts["exposureMode"]
         let preview = app.otherElements["focus-preview"]
         XCTAssertFalse(app.buttons["exposure-iso"].exists)
@@ -729,6 +759,7 @@ extension CaptureTests {
         app.launchArguments = ["-simulateCaptureEvents"]
         app.launch()
         openCameraIfNeeded(app)
+        openDetails(app)
         let mode = app.staticTexts["exposureMode"]
         XCTAssertEqual(mode.label, "AUTO")
         let shutter = app.buttons["exposure-shutter"]
@@ -773,6 +804,7 @@ extension CaptureTests {
         app.launchEnvironment["NOW_AUTO_BIAS"] = "0.7"
         app.launch()
         openCameraIfNeeded(app)
+        openDetails(app)
 
         let cases: [(String, String, String)] = [
             ("wb", "5500K", "AUTO 기준 5500K"),
@@ -805,6 +837,7 @@ extension CaptureTests {
         XCTAssertTrue(album.waitForExistence(timeout: 10))
         let count = try XCTUnwrap(Int(album.label.split(separator: " ").last.map(String.init) ?? ""))
         openCameraIfNeeded(app)
+        openDetails(app)
         app.buttons["촬영"].tap()
         XCTAssertTrue(app.buttons["보관함 \(count + 1)"].waitForExistence(timeout: 10))
         let aperture = app.buttons["exposure-aperture"]
@@ -848,6 +881,7 @@ extension CaptureTests {
         #endif
         app.launch()
         openCameraIfNeeded(app)
+        openDetails(app)
 
         let shutter = app.buttons["exposure-shutter"]
         shutter.tap()
@@ -918,6 +952,7 @@ extension CaptureTests {
         app.launchArguments = ["-previewStall"]
         app.launch()
         openCameraIfNeeded(app)
+        openDetails(app)
         let toggle = app.buttons["coach-toggle"]
         let restore = toggle.value as? String == "켜짐"
         if restore { toggle.tap() }
@@ -1012,6 +1047,7 @@ extension CaptureTests {
         let app = XCUIApplication()
         app.launch()
         openCameraIfNeeded(app)
+        openDetails(app)
         let wb = app.buttons["exposure-wb"]
         XCTAssertLessThan(app.buttons["exposure-aperture"].frame.midX, wb.frame.midX)
         XCTAssertLessThan(wb.frame.midX, app.buttons["exposure-shutter"].frame.midX)
