@@ -45,8 +45,8 @@ footer{margin-top:22px}
 <section style="margin-top:16px">
 <div class="row"><b>S5R · 첫 세 장에서 간직할 한 장</b><a href="https://github.com/0807ksc/nowgether/issues/48">실기기 검수 ↗</a><a href="https://github.com/0807ksc/nowgether/blob/main/doc/storage-qa.md">저장 검사 ↗</a><a href="https://github.com/0807ksc/nowgether/issues/24">배포 권한 ↗</a></div>
 <div class="row" id="tasks"></div>
-기본 화면과 상세 설정 분리 → 색감 선택 → 정물 자동 촬영 → 바로 저장<br>
-<small>새 후보를 시뮬레이터에서 확인한 뒤 iPhone 12 Pro Max로 센서와 100회 저장을 검수합니다. 이후 유료 팀과 TestFlight 권한을 확인합니다. <a href="./?scene=beta">기존 검수용 PoC ↗</a></small>
+<b>현재 단계 · #48 실기기 검수 준비</b> 기본·상세 분리, 색감, 정물 타이머와 저장 결과가 반영됐습니다.<br>
+<small>iPhone 17 Pro 전체 40건 통과 · 무서명 Release 검사 통과. 다음은 iPhone 12 Pro Max 센서와 100회 저장 검수입니다. 이후 유료 팀과 TestFlight 권한을 확인합니다. <a href="./?scene=beta">기존 검수용 PoC ↗</a></small>
 </section>
 <nav><div><button aria-pressed="true">스프린트</button><button aria-pressed="false">전체 일정</button><button aria-pressed="false">오픈 검수</button><button aria-pressed="false">배포 후 운영</button></div>
 <select aria-label="담당 영역"><option>전체 영역</option><option>iOS</option><option>서버</option><option>관리자</option><option>Android</option></select></nav>
@@ -57,7 +57,7 @@ footer{margin-top:22px}
 <script>
 const plan = releaseSchedule;
 const checks = plan.checks;
-for (const [id,name] of [[149,'목업'],[150,'기획'],[151,'기본·상세'],[152,'색감'],[153,'타이머'],[154,'저장·비교'],[69,'심사'],[155,'배포 후 관찰']]) {
+for (const [id,name] of [[149,'목업'],[150,'기획'],[151,'기본·상세'],[152,'색감'],[153,'타이머'],[154,'저장·비교'],[24,'배포 권한'],[69,'심사'],[155,'배포 후 관찰']]) {
   const link = document.createElement('a');
   link.href = 'https://github.com/0807ksc/nowgether/issues/' + id;
   link.textContent = '#' + id + ' ' + name;
@@ -153,7 +153,7 @@ function summary() {
   const first = plan.releaseChecks.find(item => !done(item.id));
   document.querySelector('#number').textContent = n + ' / ' + plan.releaseChecks.length;
   document.querySelector('progress').value = n;
-  document.querySelector('#next').textContent = first ? '다음 검수 · ' + first.title : '검수 기록 완료 · 베타 사용 지표 확인';
+  document.querySelector('#next').textContent = first ? '이 브라우저의 미체크 항목 · ' + first.title : '검수 기록 완료 · 베타 사용 지표 확인';
   const days = Math.ceil((Date.parse(plan.beta+'T00:00:00+09:00') - Date.now()) / 86400000);
   document.querySelector('#days').textContent = days > 0 ? '첫 베타 목표일까지 ' + days + '일' : '첫 베타 목표일 · '+plan.beta;
 }
@@ -199,11 +199,11 @@ function render() {
   if (mode === 0) {
     sprints.slice(0,7).forEach(([week,dev,ops],i) => {
       if (i === 5) {
-        group('S5R 목업 · '+plan.range(plan.resultDates[0]),[
+        group('S5R 목업 완료 · '+plan.range(plan.resultDates[0]),[
           ['result-demo','iOS','#149 카페·인물 촬영과 JPEG 다운로드 체험'],
           ['result-plan','관리자','#150 기획과 검수 기준, 이슈 및 일정 정리']
         ]);
-        group('S5R 구현 · '+plan.range(plan.resultDates[1]),[
+        group('S5R 구현 및 회귀 · '+plan.range(plan.resultDates[1]),[
           ['result-ui','iOS','#151 구도 안내와 색감을 기본으로, 수동 설정은 상세로'],
           ['result-look','iOS','#152 자연·따뜻한·필름 미리보기와 저장 결과 일치'],
           ['result-time','iOS','#153 정물 탭 정렬 후 3초 촬영, 취소와 즉시 셔터 우선'],
