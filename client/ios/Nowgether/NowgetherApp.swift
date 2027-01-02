@@ -666,6 +666,7 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
     // late AVFoundation completion callbacks after an interruption or timeout.
     private var waitingForExposure: Int64?
     private var captureExposure: ExposureSettings?
+    @Published private(set) var lastSaved: UUID?
     @Published private(set) var exposureNotice: String?
 
     #if DEBUG
@@ -679,6 +680,7 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
         #if DEBUG
         shutterTime = .now
         #endif
+        lastSaved = nil
         needsNewSubject = true
         busy = true
         exposureNotice = nil
@@ -815,6 +817,7 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
             #endif
             if let saved {
                 self.shots.insert(saved, at: 0)
+                self.lastSaved = saved.id
                 #if DEBUG
                 if let start = self.shutterTime {
                     let elapsed = start.duration(to: .now).components
@@ -1234,6 +1237,7 @@ private struct RecentComparison: View {
     private func comparisonColumn(_ shot: Shot, title: String) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title).font(.headline)
+            if let look = shot.look { Text(look.rawValue) }
             ComparisonImage(shot: shot)
             Text(shot.date, format: .dateTime.hour().minute().second())
                 .foregroundStyle(.secondary)
@@ -1305,6 +1309,34 @@ private struct SavedLookImage: View {
     }
 }
 
+private struct ShotExplanation: View {
+    let shot: Shot
+    @State private var expanded = false
+    var body: some View {
+        Button {
+            expanded.toggle()
+        } label: {
+            Label("촬영 정보와 팁", systemImage: expanded ? "chevron.up" : "chevron.down")
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+        }.buttonStyle(.borderless)
+        if expanded {
+            switch shot.look ?? .natural {
+            case .natural: Text("추가 색감 효과 없이 촬영했어요.")
+            case .warm: Text("붉은 기운을 더하고 파란빛을 줄여 따뜻하게 표현했어요.")
+            case .film: Text("채도와 대비를 낮춰 밝고 어두운 부분의 차이를 부드럽게 만들었어요.")
+            }
+            if let aperture = shot.virtualAperture {
+                Text("가상 조리개 " + ExposureControl.aperture.label(aperture) + " 설정 · 깊이 정보가 있을 때 조리개 숫자를 낮추면 배경이 더 흐려져요.")
+            }
+            if let time = shot.exposureSeconds, time > 1.0 / 60 {
+                Text("움직임이 흐릿하면 셔터 시간을 더 짧게 설정해 보세요.")
+            }
+            Text("구도를 비교하려면 색감을 그대로 두고 피사체 위치만 바꿔 한 장 더 찍어 보세요.")
+        }
+    }
+}
+
 private struct CountdownOverlay: View {
     let seconds: Int
     let rotation: Angle
@@ -1346,6 +1378,7 @@ private struct CountdownOverlay: View {
 struct CameraScreen: View {
     @State private var exposure = ExposureSettings()
     @State private var showingDetails = false
+    @State private var showingSave = false
     @State private var selectedControl: ExposureControl?
 
     @StateObject private var camera = Camera()
@@ -1400,6 +1433,17 @@ struct CameraScreen: View {
                                  settings: $exposure, selected: $selectedControl)
                 } else {
                     Spacer()
+                    if showingSave && !camera.busy && rotation == .zero {
+                        Button {
+                            showingSave = false
+                            camera.cancelHold()
+                            album = true
+                        } label: {
+                            Label("저장됨 · 보기", systemImage: "checkmark.circle.fill")
+                                .font(.subheadline.bold()).foregroundStyle(.mint)
+                                .frame(minHeight: 44)
+                        }.accessibilityIdentifier("saved-result")
+                    }
                     Text(exposure.mode).bold().foregroundStyle(.mint)
                         .rotationEffect(rotation)
                         .accessibilityIdentifier("capture-mode")
@@ -1448,8 +1492,8 @@ struct CameraScreen: View {
                 case .idle:
                     VStack(spacing: 18) {
                         Image(systemName: "viewfinder").font(.system(size: 48)).foregroundStyle(.mint)
-                        Text("초점부터 노출까지").font(.title2.bold())
-                        Text("피사체를 탭하고 촬영 팁을 확인해 보세요.\n사진은 이 기기의 보관함에 저장돼요.")
+                        Text("간직하고 싶은 한 장").font(.title2.bold())
+                        Text("색감을 고르고 원하는 순간에 찍어 보세요.\n사진은 이 기기의 보관함에 저장돼요.")
                             .multilineTextAlignment(.center).foregroundStyle(.secondary)
                         Button("카메라 열기") { entered = true; camera.resume() }
                             .buttonStyle(.borderedProminent).tint(.mint).foregroundStyle(.black)
@@ -1604,6 +1648,13 @@ struct CameraScreen: View {
             cameraPanel
             captureBar
         }
+        .task(id: camera.lastSaved) {
+            showingSave = camera.lastSaved != nil && !album
+            guard showingSave else { return }
+            do { try await Task.sleep(nanoseconds: 4_000_000_000) } catch { return }
+            showingSave = false
+        }
+        .onChange(of: album) { if $0 { showingSave = false } }
         .environment(\.controlAngle, rotation)
         .onChange(of: exposure) { _ in camera.cancelHold() }
         .onChange(of: selectedControl) { if $0 != nil { camera.cancelHold() } }
@@ -1682,7 +1733,7 @@ struct CameraScreen: View {
                                     .disabled(exporting != nil)
                             }
                             .buttonStyle(.borderless)
-
+                            ShotExplanation(shot: shot)
                         }
                     }
                 }

@@ -342,6 +342,32 @@ final class CaptureTests: XCTestCase {
         XCTAssertTrue(saved.waitForExistence(timeout: 4))
     }
 
+    func testResultFirst() {
+        let app = XCUIApplication()
+        app.launch()
+        openCameraIfNeeded(app)
+        let result = app.buttons["saved-result"]
+        XCTAssertFalse(result.exists)
+        app.buttons["촬영"].tap()
+        XCTAssertTrue(result.waitForExistence(timeout: 8))
+        result.tap()
+        let tip = app.buttons["촬영 정보와 팁"].firstMatch
+        XCTAssertTrue(tip.waitForExistence(timeout: 6))
+        XCTAssertFalse(app.staticTexts["추가 색감 효과 없이 촬영했어요."].exists)
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.72))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.34))
+        start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.3)
+        XCTAssertTrue(tip.isHittable)
+        tip.tap()
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.lifetime = .keepAlways
+        add(shot)
+        XCTAssertTrue(app.staticTexts["추가 색감 효과 없이 촬영했어요."].firstMatch.waitForExistence(timeout: 4))
+        app.buttons["닫기"].tap()
+        XCTAssertTrue(app.buttons["촬영"].waitForExistence(timeout: 6))
+        XCTAssertFalse(result.exists)
+    }
+
     func testAlbumComparison() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
