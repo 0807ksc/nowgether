@@ -47,6 +47,25 @@ final class CaptureTests: XCTestCase {
 
 
     #if targetEnvironment(simulator)
+    private func tapStillLife(_ app: XCUIApplication) {
+        app.otherElements["focus-preview"].coordinate(withNormalizedOffset: CGVector(dx: 0.31, dy: 0.43)).tap()
+    }
+
+    func testPeopleRequireManualShutter() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-guideFixture", "-personFixture"]
+        app.launch()
+        openCameraIfNeeded(app)
+        let toggle = app.buttons["coach-toggle"]
+        if toggle.value as? String == "꺼짐" { toggle.tap() }
+        let album = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '보관함 '")).firstMatch
+        let before = album.label
+        tapStillLife(app)
+        XCTAssertFalse(app.staticTexts["steady-status"].waitForExistence(timeout: 4))
+        XCTAssertEqual(album.label, before)
+        XCTAssertTrue(app.buttons["촬영"].isEnabled)
+    }
+
     func testSteadyShutter() throws {
         let app = XCUIApplication()
         app.launchArguments = ["-guideFixture"]
@@ -57,6 +76,8 @@ final class CaptureTests: XCTestCase {
         let toggle = app.buttons["coach-toggle"]
         if toggle.value as? String == "꺼짐" { toggle.tap() }
         XCTAssertEqual(timer.value as? String, "켜짐")
+        XCTAssertFalse(status.exists)
+        tapStillLife(app)
         XCTAssertTrue(status.waitForExistence(timeout: 5))
         XCTAssertGreaterThan(status.frame.midX,app.frame.width*0.8)
         XCTAssertLessThan(status.frame.midY,app.frame.height*0.2)
@@ -66,7 +87,8 @@ final class CaptureTests: XCTestCase {
         let album = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '보관함 '")).firstMatch
         let count = try XCTUnwrap(Int(album.label.split(separator: " ").last.map(String.init) ?? ""))
         timer.tap()
-        XCTAssertTrue(status.waitForExistence(timeout: 2))
+        tapStillLife(app)
+        XCTAssertTrue(status.waitForExistence(timeout: 5))
         let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         shot.name = "AutomaticCompositionTimer"
         shot.lifetime = .keepAlways
@@ -80,6 +102,8 @@ final class CaptureTests: XCTestCase {
         stage.swipeLeft()
         XCTAssertFalse(status.exists)
         stage.swipeRight()
+        XCTAssertFalse(status.exists)
+        tapStillLife(app)
         XCTAssertTrue(status.waitForExistence(timeout: 3))
         timer.tap()
         XCTAssertFalse(status.exists)
@@ -99,6 +123,8 @@ final class CaptureTests: XCTestCase {
         let toggle = app.buttons["coach-toggle"]
         if toggle.value as? String == "꺼짐" { toggle.tap() }
         let status = app.staticTexts["steady-status"]
+        XCTAssertFalse(status.exists)
+        tapStillLife(app)
         XCTAssertTrue(status.waitForExistence(timeout: 5))
         app.buttons["coach-next"].tap()
         XCTAssertTrue(status.waitForNonExistence(timeout: 1))

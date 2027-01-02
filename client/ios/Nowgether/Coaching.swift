@@ -15,6 +15,7 @@ struct CoachingAdvice {
     var frameTime: Double?
     var rotationRate: Double = 0
     var settled = false
+    var clearOfPeople = false
 }
 
 final class CoachingMeter: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, AVCaptureDepthDataOutputDelegate {
@@ -88,6 +89,48 @@ final class CoachingMeter: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     private let detector = DispatchQueue(label: "nowgether.subject", qos: .userInitiated)
     private let context = CIContext(options: [.cacheIntermediates: false])
     private var detection: ((FrameAnalysis) -> Void)?
+    // Single in-flight check. Missing, failed or stale observations never authorize capture.
+    private var inspecting = false
+    private var inspectionID = UUID()
+    private var inspectOrientation: CGImagePropertyOrientation?
+    private var lastInspection = -Double.infinity
+    private var lastClear = -Double.infinity
+
+    func inspectPeople(_ orientation: AVCaptureVideoOrientation?) {
+        queue.async { [self] in
+            inspectionID = UUID()
+            lastClear = -.infinity
+            switch orientation {
+            case .portrait: inspectOrientation = .right
+            case .landscapeRight: inspectOrientation = .up
+            case .landscapeLeft: inspectOrientation = .down
+            default: inspectOrientation = nil
+            }
+        }
+    }
+
+    private func inspect(_ pixels: CVPixelBuffer, at now: Double) {
+        guard let orientation = inspectOrientation, !inspecting, now - lastInspection >= 0.20 else { return }
+        let id = inspectionID
+        inspecting = true
+        lastInspection = now
+        detector.async { [self] in
+            let clear = autoreleasepool {
+                let faces = VNDetectFaceRectanglesRequest()
+                let bodies = VNDetectHumanRectanglesRequest()
+                let handler = VNImageRequestHandler(cvPixelBuffer: pixels, orientation: orientation)
+                do {
+                    try handler.perform([faces, bodies])
+                    return faces.results?.isEmpty == true && bodies.results?.isEmpty == true
+                } catch { return false }
+            }
+            queue.async { [self] in
+                inspecting = false
+                if inspectionID == id { lastClear = clear ? now : -.infinity }
+            }
+        }
+    }
+
     private var detecting = false
     private var lastDetection = -Double.infinity
 
@@ -240,6 +283,7 @@ final class CoachingMeter: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         guard let pixels = CMSampleBufferGetImageBuffer(buffer) else { return }
         let now = ProcessInfo.processInfo.systemUptime
         detect(pixels, now: now)
+        inspect(pixels, at: now)
         if adviceHandler != nil && now - lastTrackTime >= 1.0 / 10 {
             lastTrackTime = now
             if let tracker {
@@ -259,7 +303,7 @@ final class CoachingMeter: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
             adviceHandler?(CoachingAdvice(message: latestMessage, target: latestTarget,
                 anchor: trackedPoint, tracking: tracking,
                 tilt: motion.deviceMotion.flatMap { Guide.tilt(x: $0.gravity.x, y: $0.gravity.y) },
-                frameTime: now, rotationRate: speed, settled: settled))
+                frameTime: now, rotationRate: speed, settled: settled, clearOfPeople: now - lastClear < 0.40))
         }
         if let preview {
             let time = ProcessInfo.processInfo.systemUptime
@@ -350,7 +394,7 @@ struct CoachingOverlay: View {
         switch lesson {
         case .frame:
             if camera.autoShutter && camera.needsNewSubject && !camera.busy {
-                return options.count > 1 ? "다시 찍으려면 탭하거나 구도를 바꾸세요." : "다시 찍으려면 피사체를 탭하세요."
+                return "정물을 탭하고 맞추면 3초 뒤 촬영해요."
             }
             if !hint.isEmpty { return hint }
             if pinned != nil { return "선택한 지점을 기준으로 구도를 잡아요." }
@@ -395,8 +439,13 @@ struct CoachingOverlay: View {
     @State private var automatic = false
     @State private var analysisSize = CGSize.zero
 
+    private func acceptSample(at time: Double, point: CGPoint, settled: Bool, rate: Double, clearOfPeople: Bool) {
+        guard readyToCount && clearOfPeople else { camera.cancelHold(); return }
+        camera.framingSample(at: time, point: point, settled: settled, rate: rate, exposure: exposure)
+    }
+
     private var readyToCount: Bool {
-        enabled && selected == nil && lesson == .frame && aligned && trackingActive && camera.autoShutter &&
+        enabled && pinned != nil && automatic && selected == nil && lesson == .frame && aligned && trackingActive && camera.autoShutter &&
             !camera.needsNewSubject && !camera.busy && camera.state == .ready
     }
 
@@ -464,6 +513,14 @@ struct CoachingOverlay: View {
                     return CGRect(x: rect.minX / size.width, y: rect.minY / size.height,
                                   width: rect.width / size.width, height: rect.height / size.height)
                 }
+                #if DEBUG && targetEnvironment(simulator)
+                if ProcessInfo.processInfo.arguments.contains("-guideFixture") {
+                    update(point: CGPoint(x: size.width/2, y: size.height/2), size: size,
+                           subject: CGRect(x: 0.42, y: 0.42, width: 0.16, height: 0.16))
+                    tilt = 8
+                    return
+                }
+                #endif
                 let regions = scene.regions
                 func sensor(_ u: CGFloat, _ v: CGFloat) -> CGPoint {
                     let x = u*size.width, y = v*size.height
@@ -509,14 +566,6 @@ struct CoachingOverlay: View {
                     return CGPoint(x: (mapped.midX - subject.midX) * size.width,
                                    y: (mapped.midY - subject.midY) * size.height)
                 }
-                #if DEBUG && targetEnvironment(simulator)
-                if ProcessInfo.processInfo.arguments.contains("-guideFixture") {
-                    update(point: CGPoint(x: size.width/2, y: size.height/2), size: size,
-                           subject: CGRect(x: 0.42, y: 0.42, width: 0.16, height: 0.16))
-                    tilt = 8
-                    return
-                }
-                #endif
                 #if DEBUG
                 print("Composition first result ms", Int((ProcessInfo.processInfo.systemUptime - started) * 1000))
                 #endif
@@ -614,14 +663,17 @@ struct CoachingOverlay: View {
                    alignment: rotation != .zero ? .center : (lowerGuide ? .bottomTrailing : .topTrailing))
             .frame(maxWidth: .infinity, maxHeight: .infinity,
                    alignment: rotation.degrees < 0 ? .topLeading : .topTrailing)
-            .onChange(of: readyToCount) { if !$0 { camera.cancelHold() } }
+            .onChange(of: readyToCount) { ready in
+                camera.coaching.inspectPeople(ready ? camera.orientation : nil)
+                if !ready { camera.cancelHold() }
+            }
             #if targetEnvironment(simulator)
             .task(id: readyToCount ? ticket : nil) {
                 guard readyToCount else { return }
                 let current = ticket
                 while !Task.isCancelled && current == ticket && readyToCount {
-                    camera.framingSample(at: ProcessInfo.processInfo.systemUptime, point: .zero,
-                                         settled: true, rate: 0, exposure: exposure)
+                    acceptSample(at: ProcessInfo.processInfo.systemUptime, point: .zero, settled: true, rate: 0,
+                                 clearOfPeople: !ProcessInfo.processInfo.arguments.contains("-personFixture"))
                     try? await Task.sleep(nanoseconds: 100_000_000)
                 }
             }
@@ -651,6 +703,7 @@ struct CoachingOverlay: View {
 
     private func clear() {
         camera.cancelHold()
+        camera.coaching.inspectPeople(nil)
         ticket = UUID()
         tilt = nil
         contour = []
@@ -710,12 +763,8 @@ struct CoachingOverlay: View {
                 guard ticket == current else { return }
                 defer {
                     if let time = advice.frameTime {
-                        if readyToCount {
-                            camera.framingSample(at: time, point: advice.anchor, settled: advice.settled,
-                                                 rate: advice.rotationRate, exposure: exposure)
-                        } else {
-                            camera.cancelHold()
-                        }
+                        acceptSample(at: time, point: advice.anchor, settled: advice.settled,
+                                     rate: advice.rotationRate, clearOfPeople: advice.clearOfPeople)
                     }
                 }
                 let roll = motion.level(advice.tilt)

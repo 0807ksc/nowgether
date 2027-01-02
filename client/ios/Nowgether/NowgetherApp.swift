@@ -181,6 +181,7 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
         guard next != orientation else { return }
         // The preview and all touch targets stay in the phone's physical coordinates.
         cancelHold()
+        needsNewSubject = true
         orientation = next
     }
 
@@ -194,7 +195,7 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
 
     @Published private(set) var autoShutter = true
     @Published private(set) var remaining: Int?
-    @Published private(set) var needsNewSubject = false
+    @Published private(set) var needsNewSubject = true
     private var gate = SteadyShutter()
 
     func cancelHold() {
@@ -204,13 +205,13 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
 
     func compositionChanged() {
         cancelHold()
-        if !busy && !focusPending { needsNewSubject = false }
+        needsNewSubject = true
     }
 
     func toggleHold() {
         cancelHold()
         autoShutter.toggle()
-        needsNewSubject = false
+        needsNewSubject = true
     }
 
     func framingSample(at time: Double, point: CGPoint, settled: Bool, rate: Double, exposure: ExposureSettings) {
@@ -414,6 +415,7 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
     }
 
     func pause() {
+        needsNewSubject = true
         cancelHold()
         clearFocus()
         active = false
