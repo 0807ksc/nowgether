@@ -66,7 +66,14 @@ struct MeteredExposure: Equatable {
     }
 }
 
+enum PhotoLook: String, CaseIterable, Codable {
+    case natural = "자연"
+    case warm = "따뜻한"
+    case film = "필름"
+}
+
 struct ExposureSettings: Equatable {
+    var look: PhotoLook = .natural
     var iso: Double?
     var seconds: Double?
     var bias: Double?
