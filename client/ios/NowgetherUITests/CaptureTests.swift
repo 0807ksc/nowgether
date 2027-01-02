@@ -1043,6 +1043,42 @@ extension CaptureTests {
 
 #if targetEnvironment(simulator)
 extension CaptureTests {
+    func testLookPreviewAndSavedOriginal() throws {
+        let app = XCUIApplication()
+        app.launch()
+        openCameraIfNeeded(app)
+        let preview = app.otherElements["focus-preview"]
+        XCTAssertTrue(app.buttons["자연"].waitForExistence(timeout: 5))
+        func warmth() throws -> Int {
+            let image = try XCTUnwrap(preview.screenshot().image.cgImage)
+            let crop = try XCTUnwrap(image.cropping(to: CGRect(x: image.width/8, y: image.height/3,
+                                                              width: image.width/4, height: image.height/4)))
+            let ctx = try XCTUnwrap(CGContext(data:nil,width:16,height:16,bitsPerComponent:8,bytesPerRow:64,
+                                               space:CGColorSpaceCreateDeviceRGB(),
+                                               bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue))
+            ctx.draw(crop, in: CGRect(x:0,y:0,width:16,height:16))
+            let bytes = try XCTUnwrap(ctx.data).assumingMemoryBound(to:UInt8.self)
+            return stride(from:0,to:1024,by:4).reduce(0) { $0 + Int(bytes[$1]) - Int(bytes[$1+2]) }
+        }
+        let base = try warmth()
+        app.buttons["따뜻한"].tap()
+        let changed = NSPredicate { _, _ in (try? warmth()).map { $0 > base + 256 } ?? false }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: changed, object: nil)], timeout: 6), .completed)
+        let album = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '보관함 '")).firstMatch
+        let count = try XCTUnwrap(Int(album.label.split(separator: " ").last.map(String.init) ?? ""))
+        app.buttons["촬영"].tap()
+        XCTAssertTrue(app.buttons["보관함 \(count + 1)"].waitForExistence(timeout: 12))
+        app.buttons["필름"].tap()
+        XCTAssertTrue(app.buttons["필름"].isSelected)
+        app.buttons["촬영"].tap()
+        XCTAssertTrue(app.buttons["보관함 \(count + 2)"].waitForExistence(timeout: 12))
+        app.terminate()
+        app.launch()
+        openCameraIfNeeded(app)
+        album.tap()
+        XCTAssertTrue(app.staticTexts["필름 · 길게 눌러 원래 색감"].firstMatch.waitForExistence(timeout: 5))
+    }
+
     func testWhiteBalance() throws {
         let app = XCUIApplication()
         app.launch()

@@ -37,8 +37,10 @@ struct Shot: Codable, Identifiable {
     let exposureSeconds: Double?
     let zoom: Double?
     let virtualAperture: Double?
+    let look: PhotoLook?
 
-    init(date: Date, zoom: Double?, data: Data, virtualAperture: Double?) {
+    init(date: Date, zoom: Double?, data: Data, virtualAperture: Double?, look: PhotoLook) {
+        self.look = look
         id = UUID()
         self.date = date
         fileName = "photo.jpg"
@@ -88,17 +90,23 @@ enum Library {
         return (shots, damaged)
     }
 
-    static func save(_ data: Data, date: Date, zoom: Double?, virtualAperture: Double?) throws -> Shot {
+    static func save(_ data: Data, date: Date, zoom: Double?, virtualAperture: Double?, look: PhotoLook, original: Data?) throws -> Shot {
         var directory = root
         try manager.createDirectory(at: directory, withIntermediateDirectories: true)
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
         try directory.setResourceValues(values)
-        let shot = Shot(date: date, zoom: zoom, data: data, virtualAperture: virtualAperture)
+        let shot = Shot(date: date, zoom: zoom, data: data, virtualAperture: virtualAperture, look: look)
         let temp = root.appendingPathComponent(".pending-" + shot.id.uuidString)
         try manager.createDirectory(at: temp, withIntermediateDirectories: false)
         defer { try? manager.removeItem(at: temp) }
         try data.write(to: temp.appendingPathComponent("photo.jpg"))
+        if look != .natural {
+            let url = temp.appendingPathComponent("natural.jpg")
+            guard let original else { throw CocoaError(.fileReadCorruptFile) }
+            try original.write(to: url)
+            guard UIImage(contentsOfFile: url.path) != nil else { throw CocoaError(.fileReadCorruptFile) }
+        }
         try JSONEncoder().encode(shot).write(to: temp.appendingPathComponent("info.json"))
         guard UIImage(contentsOfFile: temp.appendingPathComponent("photo.jpg").path) != nil else {
             throw CocoaError(.fileReadCorruptFile)
@@ -674,7 +682,7 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
         exposureNotice = nil
         let captureOrientation = orientation
         let date = Date()
-        let effects = CaptureEffects(kelvin: exposure.whiteBalance, aperture: exposure.virtualAperture,
+        let effects = CaptureEffects(look: exposure.look, kelvin: exposure.whiteBalance, aperture: exposure.virtualAperture,
                                      ev: exposure.digitalEV, center: sensorCenter)
         #if targetEnvironment(simulator)
         queue.async { [self] in
@@ -772,8 +780,11 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
     private func finish(_ capture: PendingCapture?) {
         var saved: Shot?
         if let capture, let data = capture.data, let result = capture.effects.render(data, depth: capture.depth) {
+            var base = capture.effects
+            base.look = .natural
+            let original = capture.effects.look == .natural ? nil : base.render(data, depth: capture.depth)
             saved = try? Library.save(result, date: capture.date, zoom: capture.zoom,
-                                      virtualAperture: capture.effects.aperture)
+                                      virtualAperture: capture.effects.aperture, look: capture.effects.look, original: original)
         }
         let missingPlane: Bool
         #if targetEnvironment(simulator)
@@ -893,6 +904,7 @@ private extension AVCaptureDevice {
 }
 
 private struct CaptureEffects: Equatable {
+    var look: PhotoLook
     var kelvin: Double? = nil
     var reference: Double = 5500
     let aperture: Double?
@@ -902,9 +914,9 @@ private struct CaptureEffects: Equatable {
 
     func render(_ data: Data, depth: DepthGrid?) -> Data? {
         let strength = aperture.map(ExposureSettings.blurStrength) ?? 0
-        guard strength > 0 || ev != 0 || kelvin != nil else { return data }
+        guard look != .natural || strength > 0 || ev != 0 || kelvin != nil else { return data }
         #if !targetEnvironment(simulator)
-        if kelvin == nil && ev == 0 && depth?.mask(center: center) == nil { return data }
+        if look == .natural && kelvin == nil && ev == 0 && depth?.mask(center: center) == nil { return data }
         #endif
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
               let raw = CIImage(data: data, options: [.applyOrientationProperty: false]),
@@ -919,7 +931,7 @@ private struct CaptureEffects: Equatable {
         return CGImageDestinationFinalize(destination) ? result as Data : nil
     }
 
-    var active: Bool { kelvin != nil || ev != 0 || (aperture ?? 16) < 16 }
+    var active: Bool { look != .natural || kelvin != nil || ev != 0 || (aperture ?? 16) < 16 }
 
     // Preview and capture operate in the same unrotated sensor coordinate system.
     func filtered(_ raw: CIImage, depth: DepthGrid?, limit: Int) -> CGImage? {
@@ -947,6 +959,19 @@ private struct CaptureEffects: Equatable {
             if let grid {
                 output = grid.blur(output, center: center, radius: min(bounds.width,bounds.height) * 0.016 * strength)
             }
+        }
+        switch look {
+        case .natural: break
+        case .warm:
+            output = output.applyingFilter("CIColorMatrix", parameters: [
+                "inputRVector": CIVector(x: 1.09, y: 0, z: 0, w: 0),
+                "inputBVector": CIVector(x: 0, y: 0, z: 0.82, w: 0),
+                "inputBiasVector": CIVector(x: 0.015, y: 0.004, z: 0, w: 0)
+            ])
+        case .film:
+            output = output.applyingFilter("CIColorControls", parameters: [
+                kCIInputSaturationKey: 0.82, kCIInputContrastKey: 0.91
+            ])
         }
         let colorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
         return Self.context.createCGImage(output, from: bounds, format: .RGBA8, colorSpace: colorSpace)
@@ -1085,7 +1110,7 @@ struct FocusPreview: View {
                 Preview(camera: camera)
                 #endif
                 FilteredPreview(meter: camera.coaching,
-                                effects: CaptureEffects(kelvin: camera.meteredExposure.nativeWB ? nil : exposure.whiteBalance,
+                                effects: CaptureEffects(look: exposure.look, kelvin: camera.meteredExposure.nativeWB ? nil : exposure.whiteBalance,
                                                         reference: exposure.whiteBalance == nil || camera.meteredExposure.nativeWB ? 5500 : camera.meteredExposure.temperature,
                                                         aperture: exposure.virtualAperture,
                                                         ev: exposure.digitalEV, center: camera.sensorCenter),
@@ -1258,6 +1283,23 @@ private struct ComparisonImage: View {
                 }.value
                 if !Task.isCancelled { thumbnail = image }
             }
+    }
+}
+
+private struct SavedLookImage: View {
+    let shot: Shot
+    let image: UIImage
+    @State private var original: UIImage?
+
+    var body: some View {
+        Image(uiImage: original ?? image).resizable().scaledToFit()
+        if let look = shot.look, look != .natural {
+            Text(original == nil ? look.rawValue + " · 길게 눌러 원래 색감" : "원래 색감")
+                .font(.subheadline).padding(12).contentShape(Rectangle())
+                .onLongPressGesture(minimumDuration: 0.15, pressing: { pressing in
+                    original = pressing ? UIImage(contentsOfFile: shot.folder.appendingPathComponent("natural.jpg").path) : nil
+                }, perform: {})
+        }
     }
 }
 
@@ -1470,7 +1512,24 @@ struct CameraScreen: View {
                 case .failed: Button("카메라 다시 열기") { camera.resume() }
                 }
             }
-            if showingDetails { exposurePanel }
+            if showingDetails {
+                exposurePanel
+            } else if camera.state == .ready {
+                HStack(spacing: 8) {
+                    ForEach(PhotoLook.allCases, id: \.self) { look in
+                        let active = exposure.look == look
+                        Button { exposure.look = look } label: {
+                            Text(look.rawValue).font(.subheadline.bold())
+                                .rotationEffect(rotation)
+                                .frame(maxWidth: .infinity, minHeight: 50)
+                                .foregroundStyle(active ? Color.mint : .white)
+                                .background(active ? Color.mint.opacity(0.18) : .white.opacity(0.07),
+                                            in: RoundedRectangle(cornerRadius: 16))
+                        }
+                        .accessibilityAddTraits(active ? .isSelected : [])
+                    }
+                }.padding(.horizontal, 14).disabled(camera.busy)
+            }
         }
         .onChange(of: exposure) { _ in camera.clearExposureNotice() }
     }
@@ -1593,7 +1652,7 @@ struct CameraScreen: View {
                     RecentComparison(shots: camera.shots)
                     ForEach(camera.shots) { shot in
                         if let image = UIImage(contentsOfFile: shot.file.path) {
-                            Image(uiImage: image).resizable().scaledToFit()
+                            SavedLookImage(shot: shot, image: image)
                             HStack {
                                 VStack(alignment: .leading) {
                                     Text(shot.date.formatted())
