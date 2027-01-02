@@ -38,14 +38,15 @@ footer{margin-top:22px}
 @media(max-width:660px){.hero{grid-template-columns:1fr;padding:22px}.dates{grid-template-columns:1fr 1fr}article,section{padding:14px}label{gap:8px;font-size:15px}nav{gap:8px}button{padding:8px}header b{font-size:21px}}
 </style>
 <main>
-<header><b>nowgether</b><a href="./?scene=beta">1차 오픈 PoC ↗</a></header>
+<header><b>nowgether</b><a href="studio.html">새 촬영 목업 ↗</a></header>
 <div class="hero"><div><small>개발 일정 · 1차 비공개 베타</small><h1>iPhone 첫 베타 준비</h1><div id="next"></div></div>
 <div><small>1차 오픈 검수 완료</small><div id="number"></div><progress max="8" value="0"></progress><small id="days"></small></div></div>
 <div class="dates"></div>
 <section style="margin-top:16px">
-<div class="row"><b>S5 · 통합 검수</b><a href="https://github.com/0807ksc/nowgether/issues/48">실기기 검수 ↗</a><a href="https://github.com/0807ksc/nowgether/blob/main/doc/storage-qa.md">저장 검사 ↗</a><a href="https://github.com/0807ksc/nowgether/issues/24">배포 권한 ↗</a></div>
-iPhone 12 Pro Max · 촬영 100회 실측 대기<br>
-<small>시뮬레이터에서 초점·줌, 수동 설정과 자동 복귀, 코칭·비교, 저장 실패 복구를 확인했습니다. 실제 센서와 저장 신뢰성 검수 후 유료 팀과 TestFlight 권한을 확인합니다.</small>
+<div class="row"><b>S5R · 첫 세 장에서 간직할 한 장</b><a href="https://github.com/0807ksc/nowgether/issues/48">실기기 검수 ↗</a><a href="https://github.com/0807ksc/nowgether/blob/main/doc/storage-qa.md">저장 검사 ↗</a><a href="https://github.com/0807ksc/nowgether/issues/24">배포 권한 ↗</a></div>
+<div class="row" id="tasks"></div>
+기본 화면과 상세 설정 분리 → 색감 선택 → 정물 자동 촬영 → 바로 저장<br>
+<small>새 후보를 시뮬레이터에서 확인한 뒤 iPhone 12 Pro Max로 센서와 100회 저장을 검수합니다. 이후 유료 팀과 TestFlight 권한을 확인합니다. <a href="./?scene=beta">기존 검수용 PoC ↗</a></small>
 </section>
 <nav><div><button aria-pressed="true">스프린트</button><button aria-pressed="false">전체 일정</button><button aria-pressed="false">오픈 검수</button><button aria-pressed="false">배포 후 운영</button></div>
 <select aria-label="담당 영역"><option>전체 영역</option><option>iOS</option><option>서버</option><option>관리자</option><option>Android</option></select></nav>
@@ -56,6 +57,12 @@ iPhone 12 Pro Max · 촬영 100회 실측 대기<br>
 <script>
 const plan = releaseSchedule;
 const checks = plan.checks;
+for (const [id,name] of [[149,'목업'],[150,'기획'],[151,'기본·상세'],[152,'색감'],[153,'타이머'],[154,'저장·비교'],[69,'심사'],[155,'배포 후 관찰']]) {
+  const link = document.createElement('a');
+  link.href = 'https://github.com/0807ksc/nowgether/issues/' + id;
+  link.textContent = '#' + id + ' ' + name;
+  document.querySelector('#tasks').append(link);
+}
 const dateText = date => Number(date.slice(5,7)) + '월 ' + Number(date.slice(8)) + '일';
 for (const [date,title,detail] of [
   [plan.demo,'시뮬레이터 시연','오프라인 촬영'],
@@ -191,16 +198,28 @@ function render() {
   tabs.forEach((tab,i) => tab.setAttribute('aria-pressed',i === mode));
   if (mode === 0) {
     sprints.slice(0,7).forEach(([week,dev,ops],i) => {
+      if (i === 5) {
+        group('S5R 목업 · '+plan.range(plan.resultDates[0]),[
+          ['result-demo','iOS','#149 카페·인물 촬영과 JPEG 다운로드 체험'],
+          ['result-plan','관리자','#150 기획과 검수 기준, 이슈 및 일정 정리']
+        ]);
+        group('S5R 구현 · '+plan.range(plan.resultDates[1]),[
+          ['result-ui','iOS','#151 구도 안내와 색감을 기본으로, 수동 설정은 상세로'],
+          ['result-look','iOS','#152 자연·따뜻한·필름 미리보기와 저장 결과 일치'],
+          ['result-time','iOS','#153 정물 탭 정렬 후 3초 촬영, 취소와 즉시 셔터 우선'],
+          ['result-save','iOS','#154 저장 우선, 원래 색감과 직전 컷 비교 선택']
+        ]);
+      }
       const rows = [['dev'+i,'iOS',dev],['ops'+i,'관리자',ops]];
       if (i === 2) rows.push(['platform','Android','공통 동작과 기기별 제약 분리']);
       if (i === 6) rows.push([7,'서버',checks[7][2]]);
-      group(week+' · '+plan.sprintLabels[i],rows);
+      group(week+' · '+(i === 5 ? plan.range(plan.resultDates[2]) : plan.sprintLabels[i]),rows);
     });
   } else if (mode === 1) {
     group('첫 베타',[
       ['m0','iOS',plan.sprintLabels[0]+' · 서명과 기기 확보'],
       ['m1','iOS',plan.range([plan.start,plan.sprintDates[6][1]])+' · 카메라와 코칭 배포 후보 확정'],
-      ['m2','관리자',plan.range([plan.beta,plan.sprintDates[9][1]])+' · 첫 저장 80%, 코칭 활용 40%, 7일 후 재촬영 25% 검토']
+      ['m2','관리자',plan.range([plan.beta,plan.sprintDates[9][1]])+' · 첫 세 장 선택 4/5명 이상, 첫 저장 80%, 7일 후 재촬영 25% 검토']
     ]);
     later.forEach((text,i) => {
       const dates = plan.stages[i];
@@ -224,7 +243,7 @@ function render() {
     sprints.forEach(([week,dev,ops],i) => {
       if (i < 7) return;
       const rows = [['dev'+i,'관리자',dev],['ops'+i,'관리자',ops]];
-      if (i === 7) rows.push([9,'관리자',checks[9][2]],[6,'관리자',checks[6][2]]);
+      if (i === 7) rows.push([9,'관리자',checks[9][2]],['result-observe','관리자','#155 '+checks[6][2]]);
       group(week+' · '+plan.sprintLabels[i],rows);
     });
   }
